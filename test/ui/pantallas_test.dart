@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:stop/datos/repositorio_auth.dart';
 import 'package:stop/datos/repositorio_jugadores.dart';
 import 'package:stop/datos/repositorio_partida.dart';
 import 'package:stop/datos/repositorio_ronda.dart';
+import 'package:stop/datos/repositorio_salas.dart';
 import 'package:stop/dominio/modelos.dart';
 import 'package:stop/estado/providers.dart';
 import 'package:stop/ui/pantallas/acceso.dart';
@@ -27,18 +29,27 @@ class _Jugadores extends Fake implements RepositorioJugadores {
   @override
   Future<void> guardarApodo(String uid, String apodo) async =>
       apodos_.add(apodo);
+}
+
+class _SalasRepo extends Fake implements RepositorioSalas {
+  final llamadas = <String>[];
+  Object? error;
   @override
-  Future<List<String>> ultimasCategorias() async => ['País'];
+  Future<String> crear(String uid, int n) async {
+    llamadas.add('crear $n');
+    return 'BCDF';
+  }
+
+  @override
+  Future<void> unirse(String uid, String codigo) async {
+    llamadas.add('unirse $codigo');
+    if (error != null) throw error!;
+  }
 }
 
 class _PartidaRepo extends Fake implements RepositorioPartida {
   final llamadas = <String>[];
   List<String> lista = [];
-  @override
-  Future<void> crear(String uid, int n, List<String> c) async =>
-      llamadas.add('crear $n $c');
-  @override
-  Future<void> unirse(String uid) async => llamadas.add('unirse');
   @override
   Future<void> cancelar(String uid) async => llamadas.add('cancelar');
   @override
@@ -82,6 +93,7 @@ class _PartidaFalsa extends Notifier<Partida?> {
 }
 
 class _Entorno {
+  final salas = _SalasRepo();
   final partidas = _PartidaRepo();
   final rondas = _RondaRepo();
   final jugadores = _Jugadores();
@@ -99,6 +111,7 @@ Partida _p(
   String? canceladaPor,
 }) =>
     Partida(
+      codigo: 'BCDF',
       estado: estado,
       creador: creador,
       jugadores: jugadores,
@@ -146,6 +159,7 @@ Future<_Entorno> _montar(
       partidaProvider.overrideWithValue(AsyncValue.data(partida)),
       apodosProvider
           .overrideWith((ref) => Stream.value({'yo': 'Ana', 'otro': 'Beto'})),
+      repoSalasProvider.overrideWithValue(e.salas),
       repoPartidaProvider.overrideWithValue(e.partidas),
       repoRondaProvider.overrideWithValue(e.rondas),
       repoJugadoresProvider.overrideWithValue(e.jugadores),
@@ -194,35 +208,55 @@ void main() {
   });
 
   group('T-042 inicio', () {
-    testWidgets('crear propone 10 rondas y las últimas categorías', (t) async {
+    testWidgets('crear sala propone 10 rondas', (t) async {
       final e = await _montar(t, null);
-      expect(find.text('No hay partida'), findsOneWidget);
-      await t.tap(find.text('Crear partida'));
+      await t.tap(find.text('Crear sala'));
       await t.pumpAndSettle();
       expect(find.text('10 rondas'), findsOneWidget);
       await t.tap(find.text('Crear'));
       await t.pumpAndSettle();
-      expect(e.partidas.llamadas, ['crear 10 [País]']);
+      expect(e.salas.llamadas, ['crear 10']);
     });
     testWidgets('volver no crea nada', (t) async {
       final e = await _montar(t, null);
-      await t.tap(find.text('Crear partida'));
+      await t.tap(find.text('Crear sala'));
       await t.pumpAndSettle();
       await t.tap(find.text('Volver'));
       await t.pumpAndSettle();
-      expect(e.partidas.llamadas, isEmpty);
+      expect(e.salas.llamadas, isEmpty);
     });
-    testWidgets('esperando / unirse', (t) async {
+    testWidgets('esperando rival: muestra el código y lo copia', (t) async {
+      String? copiado;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (m) async {
+        if (m.method == 'Clipboard.setData') {
+          copiado = (m.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
       await _montar(t, _p(EstadoPartida.creada, jugadores: ['yo']));
-      expect(find.text('Partida creada, esperando al otro jugador'),
-          findsOneWidget);
-      await t.pumpWidget(const SizedBox());
-      final e = await _montar(
-          t, _p(EstadoPartida.creada, creador: 'otro', jugadores: ['otro']));
-      expect(find.textContaining('Beto ha creado'), findsOneWidget);
+      expect(find.text('BCDF'), findsOneWidget);
+      await t.tap(find.text('Copiar código'));
+      await t.pumpAndSettle();
+      expect(copiado, 'BCDF');
+      expect(find.text('Cancelar sala'), findsOneWidget);
+    });
+    testWidgets('unirse con código: valida, normaliza y muestra errores',
+        (t) async {
+      final e = await _montar(t, null);
+      e.salas.error = const ErrorJuego(mensajeSalaNoExiste);
+      await t.tap(find.text('Unirse con código'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'AB');
       await t.tap(find.text('Unirse'));
       await t.pumpAndSettle();
-      expect(e.partidas.llamadas, ['unirse']);
+      expect(find.textContaining('4 letras'), findsOneWidget);
+      expect(e.salas.llamadas, isEmpty);
+      await t.enterText(find.byType(TextField), 'bcdf ');
+      await t.tap(find.text('Unirse'));
+      await t.pumpAndSettle();
+      expect(e.salas.llamadas, ['unirse BCDF']);
+      expect(find.text(mensajeSalaNoExiste), findsOneWidget);
     });
     testWidgets('cambiar apodo valida', (t) async {
       final e = await _montar(t, null);
@@ -243,7 +277,7 @@ void main() {
     testWidgets('sin conexión: banda y crear deshabilitado', (t) async {
       await _montar(t, null, conexion: false);
       expect(find.text('Sin conexión'), findsOneWidget);
-      expect(_boton(t, 'Crear partida').onPressed, isNull);
+      expect(_boton(t, 'Crear sala').onPressed, isNull);
     });
     testWidgets('aviso de cancelación', (t) async {
       final e = await _montar(

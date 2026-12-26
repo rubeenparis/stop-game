@@ -46,13 +46,14 @@ enum EstadoIgual {
       values.firstWhere((e) => e.codigo == codigo);
 }
 
-/// D-014: documento `partidas/actual`.
+/// Documento `salas/{codigo}`: una partida entre dos jugadores.
 class Partida {
   const Partida({
     required this.estado,
     required this.creador,
     required this.jugadores,
     required this.numRondas,
+    this.codigo = '',
     this.categorias = const [],
     this.listos = const {},
     this.rondaActual = 0,
@@ -64,6 +65,8 @@ class Partida {
     this.creadaEn,
   });
 
+  /// Identificador de la sala, que se comparte para que entre el rival.
+  final String codigo;
   final EstadoPartida estado;
   final String creador;
   final List<String> jugadores;
@@ -100,7 +103,7 @@ class Partida {
       estado != EstadoPartida.terminada && estado != EstadoPartida.cancelada;
 }
 
-/// D-015: documento `partidas/actual/rondas/{n}`.
+/// D-015: documento `salas/{codigo}/rondas/{n}`.
 class Ronda {
   const Ronda({
     required this.numero,

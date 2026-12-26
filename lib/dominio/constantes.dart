@@ -7,6 +7,10 @@ const List<String> letras = [
   'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'Z',
 ];
 
+/// Código de sala: sin vocales (no forma palabras) ni letras que se confundan.
+const String letrasCodigo = 'BCDFGHJKLMNPQRSTVWXZ';
+const int longCodigo = 4;
+
 const int minCategorias = 1; // REQ-023
 const int maxCategorias = 12; // REQ-023
 const int maxLongCategoria = 24; // REQ-022

@@ -23,9 +23,9 @@ beforeEach(async () => {
   b = env.authenticatedContext(B, { email: 'b@test.invalid', email_verified: true, firebase: { sign_in_provider: 'google.com', identities: {} } }).firestore();
 });
 
-const P = (f) => doc(f, 'partidas/actual');
-const R = (f, n = 1) => doc(f, `partidas/actual/rondas/${n}`);
-const V = (f, u, n = 1) => doc(f, `partidas/actual/rondas/${n}/respuestas/${u}`);
+const P = (f) => doc(f, 'salas/BCDF');
+const R = (f, n = 1) => doc(f, `salas/BCDF/rondas/${n}`);
+const V = (f, u, n = 1) => doc(f, `salas/BCDF/rondas/${n}/respuestas/${u}`);
 const rep = (c, v) => Array(c).fill(v);
 const crear = (cats) => ({
   estado: 'creada', creador: A, jugadores: [A], numRondas: 1, categorias: cats, listos: {},
@@ -34,8 +34,8 @@ const crear = (cats) => ({
 });
 async function hastaJugando(c) {
   const cats = rep(c, 'c'.repeat(24));
-  await assertSucceeds(setDoc(P(a), crear(cats)));
-  await assertSucceeds(updateDoc(P(b), { jugadores: [A, B], estado: 'categorias' }));
+  await assertSucceeds(setDoc(P(a), crear([])));
+  await assertSucceeds(updateDoc(P(b), { jugadores: [A, B], estado: 'categorias', categorias: cats }));
   await assertSucceeds(updateDoc(P(a), { categorias: [...cats].fill('d'.repeat(24)), listos: {} }));
   await assertSucceeds(updateDoc(P(a), { [`listos.${A}`]: true }));
   await assertSucceeds(updateDoc(P(a), { [`listos.${A}`]: false }));
@@ -47,7 +47,7 @@ async function hastaJugando(c) {
     confirmados: {}, puntos: null,
   });
   l.update(P(b), { rondaActual: 1, estadoRonda: 'jugando', estado: 'en_curso', listos: {}, letrasUsadas: ['M'] });
-  l.set(doc(b, 'compartido/ultimasCategorias'), { categorias: cats });
+  l.set(doc(b, `parejas/${A}_${B}`), { categorias: cats });
   await assertSucceeds(l.commit());
 }
 

@@ -17,9 +17,9 @@ import 'rutas.dart';
 enum ResultadoStop { ganado, perdido }
 
 class RepositorioRonda {
-  RepositorioRonda(FirebaseFirestore db)
+  RepositorioRonda(FirebaseFirestore db, String codigo)
       : _db = db,
-        _r = Rutas(db);
+        _r = Rutas(db, codigo);
 
   final FirebaseFirestore _db;
   final Rutas _r;

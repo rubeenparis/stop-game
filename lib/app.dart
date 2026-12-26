@@ -68,13 +68,12 @@ class _PantallaJuegoState extends ConsumerState<PantallaJuego> {
         _anterior = pantalla;
         return switch (pantalla) {
           Pantalla.inicioSinPartida ||
-          Pantalla.inicioEsperando ||
-          Pantalla.inicioUnirse =>
+          Pantalla.inicioEsperando =>
             PantallaInicio(pantalla: pantalla, partida: p),
           Pantalla.categorias => PantallaCategorias(partida: p!),
           // La clave por ronda crea un estado nuevo en cada ronda.
           Pantalla.ronda => PantallaRonda(
-              key: ValueKey('ronda-${p!.rondaActual}'),
+              key: ValueKey('ronda-${p!.codigo}-${p.rondaActual}'),
               partida: p,
               conCuentaAtras: empiezaAhora,
             ),

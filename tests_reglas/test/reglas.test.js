@@ -5,12 +5,12 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp,
+  collection, query, where, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 import { beforeAll, afterAll, beforeEach, describe, it } from 'vitest';
 
-const A = 'uidA', B = 'uidB', X = 'uidX';
-const correos = { [A]: 'a@test.invalid', [B]: 'b@test.invalid', [X]: 'x@test.invalid' };
+const A = 'uidA', B = 'uidB', C = 'uidC', X = 'uidX'; // X no está en la lista
+const correos = { [A]: 'a@test.invalid', [B]: 'b@test.invalid', [C]: 'c@test.invalid', [X]: 'x@test.invalid' };
 let env;
 
 beforeAll(async () => {
@@ -24,7 +24,7 @@ beforeEach(async () => {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (ctx) => {
     await setDoc(doc(ctx.firestore(), 'config/acceso'), {
-      emails: [correos[A], correos[B].toUpperCase().toLowerCase()],
+      emails: [correos[A], correos[B], correos[C]],
     });
   });
 });
@@ -34,13 +34,13 @@ const db = (uid, verificado = true, proveedor = 'google.com') =>
     email: correos[uid], email_verified: verificado,
     firebase: { sign_in_provider: proveedor, identities: {} },
   }).firestore();
-const partidaRef = (f) => doc(f, 'partidas/actual');
-const rondaRef = (f, n) => doc(f, `partidas/actual/rondas/${n}`);
-const respRef = (f, n, uid) => doc(f, `partidas/actual/rondas/${n}/respuestas/${uid}`);
+const partidaRef = (f) => doc(f, 'salas/BCDF');
+const rondaRef = (f, n) => doc(f, `salas/BCDF/rondas/${n}`);
+const respRef = (f, n, uid) => doc(f, `salas/BCDF/rondas/${n}/respuestas/${uid}`);
 
 const partidaNueva = (uid, extra = {}) => ({
   estado: 'creada', creador: uid, jugadores: [uid], numRondas: 2,
-  categorias: ['País', 'Fruta'], listos: {}, rondaActual: 0, estadoRonda: null,
+  categorias: [], listos: {}, rondaActual: 0, estadoRonda: null,
   letrasUsadas: [], marcador: {}, salidos: {}, canceladaPor: null,
   creadaEn: serverTimestamp(), ...extra,
 });
@@ -101,12 +101,12 @@ describe('T-020 autorización, jugadores y compartido', () => {
     await assertFails(getDoc(doc(db(A, true, 'custom'), 'config/acceso')));
   });
   it('quien no está en la lista no lee ni escribe nada', async () => {
-    const rutas = ['config/acceso', 'compartido/ultimasCategorias', `jugadores/${A}`, `jugadores/${X}`,
-      'partidas/actual', 'partidas/actual/rondas/1', `partidas/actual/rondas/1/respuestas/${A}`, 'otra/cosa'];
+    const rutas = ['config/acceso', `parejas/${A}_${B}`, `jugadores/${A}`, `jugadores/${X}`,
+      'salas/BCDF', 'salas/BCDF/rondas/1', `salas/BCDF/rondas/1/respuestas/${A}`, 'otra/cosa'];
     await sembrar({
-      'compartido/ultimasCategorias': { categorias: ['País'] }, [`jugadores/${A}`]: { apodo: 'Ana' },
-      'partidas/actual': enJuego, 'partidas/actual/rondas/1': rondaJugando,
-      [`partidas/actual/rondas/1/respuestas/${A}`]: { valores: ['m', 'n'] },
+      [`parejas/${A}_${B}`]: { categorias: ['País'] }, [`jugadores/${A}`]: { apodo: 'Ana' },
+      'salas/BCDF': enJuego, 'salas/BCDF/rondas/1': rondaJugando,
+      [`salas/BCDF/rondas/1/respuestas/${A}`]: { valores: ['m', 'n'] },
     });
     for (const f of [db(X), env.unauthenticatedContext().firestore()]) {
       for (const r of rutas) {
@@ -127,10 +127,15 @@ describe('T-020 autorización, jugadores y compartido', () => {
     await assertFails(setDoc(doc(db(A), `jugadores/${A}`), { apodo: 'x', correo: 'y' }));
     await assertFails(setDoc(doc(db(X), `jugadores/${X}`), { apodo: 'Intruso' }));
   });
-  it('últimas categorías', async () => {
-    await assertSucceeds(setDoc(doc(db(A), 'compartido/ultimasCategorias'), { categorias: ['País'] }));
-    await assertFails(setDoc(doc(db(A), 'compartido/ultimasCategorias'), { categorias: Array(13).fill('x') }));
-    await assertFails(setDoc(doc(db(A), 'compartido/ultimasCategorias'), { categorias: ['a'.repeat(25)] }));
+  it('últimas categorías: solo la propia pareja', async () => {
+    const r = `parejas/${A}_${B}`;
+    await assertSucceeds(getDoc(doc(db(A), r)));
+    await assertSucceeds(setDoc(doc(db(A), r), { categorias: ['País'] }));
+    await assertSucceeds(getDoc(doc(db(B), r)));
+    await assertFails(getDoc(doc(db(C), r)));
+    await assertFails(setDoc(doc(db(C), r), { categorias: ['País'] }));
+    await assertFails(setDoc(doc(db(A), r), { categorias: Array(13).fill('x') }));
+    await assertFails(setDoc(doc(db(A), r), { categorias: ['a'.repeat(25)] }));
   });
 });
 
@@ -139,19 +144,23 @@ describe('T-021 partida', () => {
     await assertFails(setDoc(partidaRef(db(A)), partidaNueva(A, { numRondas: 0 })));
     await assertFails(setDoc(partidaRef(db(A)), partidaNueva(A, { numRondas: 23 })));
     await assertFails(setDoc(partidaRef(db(A)), partidaNueva(B)));
+    for (const malo of ['actual', 'BCD', 'bcdf', 'ABCD']) {
+      await assertFails(setDoc(doc(db(A), `salas/${malo}`), partidaNueva(A)));
+    }
     await assertFails(setDoc(partidaRef(db(X)), partidaNueva(X)));
     await assertSucceeds(setDoc(partidaRef(db(A)), partidaNueva(A)));
     await assertFails(setDoc(partidaRef(db(B)), partidaNueva(B)));
   });
   it('unirse: el otro sí; el creador o un tercero no', async () => {
-    await sembrar({ 'partidas/actual': { ...base, estado: 'creada', jugadores: [A] } });
+    await sembrar({ 'salas/BCDF': { ...base, estado: 'creada', jugadores: [A] } });
     await assertFails(updateDoc(partidaRef(db(A)), { jugadores: [A, A], estado: 'categorias' }));
     await assertFails(updateDoc(partidaRef(db(X)), { jugadores: [A, X], estado: 'categorias' }));
-    await assertSucceeds(updateDoc(partidaRef(db(B)), { jugadores: [A, B], estado: 'categorias' }));
-    await assertFails(updateDoc(partidaRef(db(B)), { jugadores: [A, B], estado: 'categorias' }));
+    await assertFails(updateDoc(partidaRef(db(B)), { jugadores: [A, B], estado: 'categorias', categorias: ['  '] }));
+    await assertSucceeds(updateDoc(partidaRef(db(B)), { jugadores: [A, B], estado: 'categorias', categorias: ['Color'] }));
+    await assertFails(updateDoc(partidaRef(db(C)), { jugadores: [A, C], estado: 'categorias' }));
   });
   it('categorías: vaciar listos obligatorio y límites', async () => {
-    await sembrar({ 'partidas/actual': { ...base, listos: { [A]: true } } });
+    await sembrar({ 'salas/BCDF': { ...base, listos: { [A]: true } } });
     await assertFails(updateDoc(partidaRef(db(B)), { categorias: ['X'] }));
     await assertFails(updateDoc(partidaRef(db(B)), { categorias: Array(13).fill('x'), listos: {} }));
     await assertFails(updateDoc(partidaRef(db(B)), { categorias: ['a'.repeat(25)], listos: {} }));
@@ -159,49 +168,77 @@ describe('T-021 partida', () => {
     await assertSucceeds(updateDoc(partidaRef(db(B)), { categorias: ['País', 'País'], listos: {} }));
   });
   it('listo: solo el propio', async () => {
-    await sembrar({ 'partidas/actual': base });
+    await sembrar({ 'salas/BCDF': base });
     await assertFails(updateDoc(partidaRef(db(A)), { listos: { [B]: true } }));
     await assertSucceeds(updateDoc(partidaRef(db(A)), { listos: { [A]: true } }));
     await assertSucceeds(updateDoc(partidaRef(db(A)), { listos: { [A]: false } }));
   });
   it('cancelar y salir; no desde terminada; borrar solo acabada', async () => {
-    await sembrar({ 'partidas/actual': enJuego });
+    await sembrar({ 'salas/BCDF': enJuego });
     await assertFails(deleteDoc(partidaRef(db(A))));
     await assertSucceeds(updateDoc(partidaRef(db(A)), { estado: 'cancelada', canceladaPor: A, salidos: { [A]: true } }));
     await assertFails(updateDoc(partidaRef(db(B)), { salidos: { [A]: true, [B]: false } }));
     await assertSucceeds(updateDoc(partidaRef(db(B)), { salidos: { [A]: true, [B]: true } }));
     await assertSucceeds(deleteDoc(partidaRef(db(B))));
 
-    await sembrar({ 'partidas/actual': { ...enJuego, estado: 'terminada' } });
+    await sembrar({ 'salas/BCDF': { ...enJuego, estado: 'terminada' } });
     await assertFails(updateDoc(partidaRef(db(A)), { estado: 'cancelada', canceladaPor: A, salidos: { [A]: true } }));
   });
   it('borrar una creada sin rival: solo el creador', async () => {
-    await sembrar({ 'partidas/actual': { ...base, estado: 'creada', jugadores: [A] } });
+    await sembrar({ 'salas/BCDF': { ...base, estado: 'creada', jugadores: [A] } });
     await assertFails(deleteDoc(partidaRef(db(B))));
     await assertSucceeds(deleteDoc(partidaRef(db(A))));
+  });
+});
+
+describe('salas privadas', () => {
+  const todo = {
+    'salas/BCDF': enJuego, 'salas/BCDF/rondas/1': rondaJugando,
+    [`salas/BCDF/rondas/1/respuestas/${A}`]: { valores: ['m', 'n'] },
+  };
+  it('otro autorizado no ve ni toca una sala completa', async () => {
+    await sembrar(todo);
+    for (const r of Object.keys(todo)) {
+      await assertSucceeds(getDoc(doc(db(B), r)));
+      await assertFails(getDoc(doc(db(C), r)));
+      await assertFails(deleteDoc(doc(db(C), r)));
+    }
+    await assertFails(updateDoc(partidaRef(db(C)), { listos: { [C]: true } }));
+    await assertFails(updateDoc(partidaRef(db(C)), { estado: 'cancelada', canceladaPor: C, salidos: { [C]: true } }));
+    await assertFails(setDoc(respRef(db(C), 1, C), { valores: ['x', 'y'] }));
+    await assertFails(batchParar(db(C), C).commit());
+  });
+  it('con el código se ve una sala en espera, pero nadie lista las ajenas', async () => {
+    await sembrar({ 'salas/BCDF': { ...base, estado: 'creada', jugadores: [A] } });
+    await assertSucceeds(getDoc(partidaRef(db(C))));
+    await assertSucceeds(getDoc(doc(db(C), 'salas/GHJK')));
+    const salas = (f) => collection(f, 'salas');
+    await assertFails(getDocs(salas(db(C))));
+    await assertFails(getDocs(query(salas(db(C)), where('jugadores', 'array-contains', A))));
+    await assertSucceeds(getDocs(query(salas(db(A)), where('jugadores', 'array-contains', A))));
   });
 });
 
 describe('T-022 rondas y respuestas', () => {
   it('empezar ronda: flujo feliz y letras inválidas', async () => {
     const p = { ...base, listos: { [B]: true } };
-    await sembrar({ 'partidas/actual': p });
+    await sembrar({ 'salas/BCDF': p });
     await assertFails(batchEmpezar(db(A), p, 'Ñ').commit());
     await assertFails(batchEmpezar(db(A), p, 'K').commit());
     await assertSucceeds(batchEmpezar(db(A), p, 'M').commit());
   });
   it('empezar ronda: sin el Listo del rival, letra usada o más rondas de la cuenta', async () => {
-    await sembrar({ 'partidas/actual': base });
+    await sembrar({ 'salas/BCDF': base });
     await assertFails(batchEmpezar(db(A), base, 'M').commit());
     const p = { ...base, estado: 'en_curso', estadoRonda: 'cerrada', rondaActual: 1, letrasUsadas: ['M'], listos: { [B]: true } };
-    await sembrar({ 'partidas/actual': p });
+    await sembrar({ 'salas/BCDF': p });
     await assertFails(batchEmpezar(db(A), p, 'M').commit());
     const llena = { ...p, rondaActual: 2, letrasUsadas: ['M', 'P'] };
-    await sembrar({ 'partidas/actual': llena });
+    await sembrar({ 'salas/BCDF': llena });
     await assertFails(batchEmpezar(db(A), llena, 'S').commit());
   });
   it('respuestas: propias sí; del rival, tamaño o longitud no', async () => {
-    await sembrar({ 'partidas/actual': enJuego, 'partidas/actual/rondas/1': rondaJugando });
+    await sembrar({ 'salas/BCDF': enJuego, 'salas/BCDF/rondas/1': rondaJugando });
     await assertSucceeds(setDoc(respRef(db(A), 1, A), { valores: ['Malta', ''] }));
     await assertFails(setDoc(respRef(db(A), 1, B), { valores: ['x', 'y'] }));
     await assertFails(setDoc(respRef(db(A), 1, A), { valores: ['x'] }));
@@ -210,7 +247,7 @@ describe('T-022 rondas y respuestas', () => {
     await assertFails(setDoc(respRef(db(X), 1, X), { valores: ['x', 'y'] }));
   });
   it('STOP: con vacías no; ajeno no; flujo feliz; respuesta tardía rechazada', async () => {
-    await sembrar({ 'partidas/actual': enJuego, 'partidas/actual/rondas/1': rondaJugando });
+    await sembrar({ 'salas/BCDF': enJuego, 'salas/BCDF/rondas/1': rondaJugando });
     await setDoc(respRef(db(A), 1, A), { valores: ['Malta', ''] });
     await assertFails(batchParar(db(A), A).commit());
     await setDoc(respRef(db(A), 1, A), { valores: ['Malta', 'Mango'] });
@@ -224,16 +261,16 @@ describe('T-022 rondas y respuestas', () => {
   it('STOP con vacías: solo pasados 10 segundos', async () => {
     for (const [segundos, permitido] of [[5, false], [11, true]]) {
       await sembrar({
-        'partidas/actual': enJuego,
-        'partidas/actual/rondas/1': { ...rondaJugando, inicio: Timestamp.fromMillis(Date.now() - segundos * 1000) },
-        [`partidas/actual/rondas/1/respuestas/${A}`]: { valores: ['Malta', ''] },
+        'salas/BCDF': enJuego,
+        'salas/BCDF/rondas/1': { ...rondaJugando, inicio: Timestamp.fromMillis(Date.now() - segundos * 1000) },
+        [`salas/BCDF/rondas/1/respuestas/${A}`]: { valores: ['Malta', ''] },
       });
       await (permitido ? assertSucceeds : assertFails)(batchParar(db(A), A).commit());
     }
   });
   it('revisión: marcar exige vaciar confirmados; volver a jugando no', async () => {
     const revision = { ...rondaJugando, estado: 'revision', paradaPor: A, confirmados: { [A]: true } };
-    await sembrar({ 'partidas/actual': { ...enJuego, estadoRonda: 'revision' }, 'partidas/actual/rondas/1': revision });
+    await sembrar({ 'salas/BCDF': { ...enJuego, estadoRonda: 'revision' }, 'salas/BCDF/rondas/1': revision });
     await assertFails(updateDoc(rondaRef(db(B), 1), { igual: ['aceptado', 'no'] }));
     await assertSucceeds(updateDoc(rondaRef(db(B), 1), { igual: ['aceptado', 'no'], confirmados: {} }));
     await assertFails(updateDoc(rondaRef(db(B), 1), { estado: 'jugando' }));
@@ -241,7 +278,7 @@ describe('T-022 rondas y respuestas', () => {
   });
   it('confirmar y cerrar: solo tras la confirmación del rival', async () => {
     const revision = { ...rondaJugando, estado: 'revision', paradaPor: A };
-    await sembrar({ 'partidas/actual': { ...enJuego, estadoRonda: 'revision' }, 'partidas/actual/rondas/1': revision });
+    await sembrar({ 'salas/BCDF': { ...enJuego, estadoRonda: 'revision' }, 'salas/BCDF/rondas/1': revision });
     const cierre = (f) => {
       const b = writeBatch(f);
       b.update(rondaRef(f, 1), { estado: 'cerrada', confirmados: { [A]: true, [B]: true }, puntos: { [A]: [10, 5], [B]: [0, 5] } });
@@ -256,7 +293,7 @@ describe('T-022 rondas y respuestas', () => {
   it('cerrar la última ronda obliga a terminar la partida', async () => {
     const p = { ...enJuego, rondaActual: 2, numRondas: 2, letrasUsadas: ['M', 'P'], estadoRonda: 'revision' };
     const revision = { ...rondaJugando, numero: 2, letra: 'P', estado: 'revision', paradaPor: A, confirmados: { [A]: true } };
-    await sembrar({ 'partidas/actual': p, 'partidas/actual/rondas/2': revision });
+    await sembrar({ 'salas/BCDF': p, 'salas/BCDF/rondas/2': revision });
     const cierre = (f, estado) => {
       const b = writeBatch(f);
       b.update(rondaRef(f, 2), { estado: 'cerrada', confirmados: { [A]: true, [B]: true }, puntos: { [A]: [10, 10], [B]: [10, 10] } });
@@ -268,11 +305,11 @@ describe('T-022 rondas y respuestas', () => {
   });
   it('borrado: solo con la partida acabada', async () => {
     await sembrar({
-      'partidas/actual': enJuego, 'partidas/actual/rondas/1': rondaJugando,
-      [`partidas/actual/rondas/1/respuestas/${A}`]: { valores: ['a', 'b'] },
+      'salas/BCDF': enJuego, 'salas/BCDF/rondas/1': rondaJugando,
+      [`salas/BCDF/rondas/1/respuestas/${A}`]: { valores: ['a', 'b'] },
     });
     await assertFails(deleteDoc(rondaRef(db(A), 1)));
-    await sembrar({ 'partidas/actual': { ...enJuego, estado: 'terminada' } });
+    await sembrar({ 'salas/BCDF': { ...enJuego, estado: 'terminada' } });
     const f = db(A);
     const b = writeBatch(f);
     b.delete(respRef(f, 1, A));

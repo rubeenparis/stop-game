@@ -1,21 +1,20 @@
-/// T-032: ciclo de vida de la partida (D-020, D-022 … D-025, D-031).
+/// T-032: ciclo de vida de la partida de una sala (D-020, D-022 … D-025, D-031).
 library;
 
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 
 import '../dominio/letras.dart';
 import '../dominio/modelos.dart';
-import '../dominio/validacion.dart';
-import '../registro.dart';
 import 'errores.dart';
 import 'mapeo.dart';
 import 'rutas.dart';
 
 class RepositorioPartida {
-  RepositorioPartida(FirebaseFirestore db, {Random? random})
-      : _r = Rutas(db),
+  RepositorioPartida(FirebaseFirestore db, String codigo, {Random? random})
+      : _r = Rutas(db, codigo),
         _db = db,
         _random = random ?? Random.secure();
 
@@ -23,72 +22,13 @@ class RepositorioPartida {
   final Rutas _r;
   final Random _random;
 
-  /// Instantánea con metadatos (D-043 usa `isFromCache`).
-  Stream<DocumentSnapshot<Map<String, dynamic>>> instantaneas() =>
-      _r.partida.snapshots(includeMetadataChanges: true);
-
   static Partida? desdeInstantanea(DocumentSnapshot<Map<String, dynamic>> s) {
     final datos = s.data();
-    return datos == null ? null : partidaDesdeMapa(datos);
+    return datos == null ? null : partidaDesdeMapa(datos, codigo: s.id);
   }
 
-  Future<T> _proteger<T>(Future<T> Function() accion) async {
-    try {
-      return await accion();
-    } on ErrorJuego {
-      rethrow;
-    } on FirebaseException catch (e) {
-      registrar('Firestore: ${e.code}');
-      if (e.code == 'unavailable') throw const ErrorJuego(mensajeSinConexion);
-      throw const ErrorJuego(mensajeGenerico);
-    }
-  }
-
-  // ---------- Crear y unirse ----------
-
-  /// REQ-011, REQ-012, REQ-025, D-025 (limpieza previa).
-  Future<void> crear(String uid, int numRondas, List<String> categorias) =>
-      _proteger(() async {
-        if (!numRondasValido(numRondas)) {
-          throw const ErrorJuego('Número de rondas no válido.');
-        }
-        final previa = await _r.partida.get(const GetOptions(source: Source.server));
-        final p = desdeInstantanea(previa);
-        if (p != null) {
-          if (p.activa) throw const ErrorJuego('Ya hay una partida activa.');
-          await borrarTodo(p, incluirPartida: true);
-        }
-        final nueva = Partida(
-          estado: EstadoPartida.creada,
-          creador: uid,
-          jugadores: [uid],
-          numRondas: numRondas,
-          categorias: categorias.length > 12 ? categorias.sublist(0, 12) : categorias,
-        );
-        await _db.runTransaction((tx) async {
-          final s = await tx.get(_r.partida);
-          if (s.exists) throw const ErrorJuego('Ya hay una partida activa.');
-          tx.set(_r.partida, {
-            ...partidaAMapa(nueva),
-            'creadaEn': FieldValue.serverTimestamp(),
-          });
-        });
-      });
-
-  /// REQ-013, REQ-015.
-  Future<void> unirse(String uid) => _proteger(() async {
-        await _db.runTransaction((tx) async {
-          final p = desdeInstantanea(await tx.get(_r.partida));
-          if (p == null || p.estado != EstadoPartida.creada) {
-            throw const ErrorJuego('La partida ya no está disponible.');
-          }
-          if (p.creador == uid) return;
-          tx.update(_r.partida, {
-            'jugadores': [p.creador, uid],
-            'estado': EstadoPartida.categorias.codigo,
-          });
-        });
-      });
+  Future<T> _proteger<T>(Future<T> Function() accion) =>
+      protegerFirestore(accion);
 
   // ---------- Categorías (D-022) ----------
 
@@ -100,6 +40,7 @@ class RepositorioPartida {
           final p = desdeInstantanea(await tx.get(_r.partida));
           if (p == null || p.estado != EstadoPartida.categorias) return;
           final nuevas = cambio(List.of(p.categorias));
+          if (listEquals(nuevas, p.categorias)) return;
           tx.update(_r.partida, {'categorias': nuevas, 'listos': {}});
         });
       });
@@ -141,7 +82,7 @@ class RepositorioPartida {
             'letrasUsadas': [...p.letrasUsadas, letra],
           });
           if (n == 1) {
-            tx.set(_r.ultimasCategorias, {'categorias': p.categorias});
+            tx.set(Rutas.pareja(_db, uid, rival), {'categorias': p.categorias});
           }
         });
       });

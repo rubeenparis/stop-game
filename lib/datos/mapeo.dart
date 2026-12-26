@@ -18,7 +18,9 @@ Map<String, int> _mapaInt(Object? v) => v is Map
     ? v.map((k, e) => MapEntry(k as String, (e as num).toInt()))
     : const {};
 
-Partida partidaDesdeMapa(Map<String, dynamic> m) => Partida(
+Partida partidaDesdeMapa(Map<String, dynamic> m, {String codigo = ''}) =>
+    Partida(
+      codigo: codigo,
       estado: EstadoPartida.desdeCodigo(m['estado'] as String),
       creador: m['creador'] as String,
       jugadores: _textos(m['jugadores']),

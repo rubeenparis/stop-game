@@ -10,14 +10,29 @@ enum Pantalla {
   /// Partida creada por mí, esperando al otro.
   inicioEsperando,
 
-  /// Partida creada por el otro: puedo unirme.
-  inicioUnirse,
   categorias,
   ronda,
   revision,
   entreRondas,
   fin,
   avisoCancelacion,
+}
+
+/// La sala en la que estoy: la activa o, si no hay, la acabada más reciente
+/// de la que aún no he salido.
+Partida? miSala(Iterable<Partida> salas, String yo) {
+  Partida? mejor;
+  for (final s in salas) {
+    if (!s.participa(yo) || s.haSalido(yo)) continue;
+    if (mejor == null ||
+        (s.activa && !mejor.activa) ||
+        (s.activa == mejor.activa &&
+            (s.creadaEn ?? DateTime(9999))
+                .isAfter(mejor.creadaEn ?? DateTime(9999)))) {
+      mejor = s;
+    }
+  }
+  return mejor;
 }
 
 Pantalla pantallaPara(Partida? partida, String yo) {
@@ -27,7 +42,7 @@ Pantalla pantallaPara(Partida? partida, String yo) {
     case EstadoPartida.creada:
       return partida.creador == yo
           ? Pantalla.inicioEsperando
-          : Pantalla.inicioUnirse;
+          : Pantalla.inicioSinPartida;
     case EstadoPartida.terminada:
       if (!partida.participa(yo) || partida.haSalido(yo)) {
         return Pantalla.inicioSinPartida;

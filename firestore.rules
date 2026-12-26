@@ -83,11 +83,11 @@ service cloud.firestore {
       allow write: if false; // REQ-102
     }
 
-    // ---------- Últimas categorías (REQ-025) ----------
+    // ---------- Últimas categorías de cada pareja: id "uidMenor_uidMayor" ----------
 
-    match /compartido/ultimasCategorias {
-      allow read: if autorizado();
-      allow write: if autorizado()
+    match /parejas/{pareja} {
+      allow read: if autorizado() && yo() in pareja.split('_');
+      allow write: if autorizado() && yo() in pareja.split('_')
         && request.resource.data.keys().hasOnly(['categorias'])
         && categoriasValidas(request.resource.data.categorias)
         && request.resource.data.categorias.size() >= 1;
@@ -104,9 +104,9 @@ service cloud.firestore {
         && request.resource.data.apodo.size() <= 20;
     }
 
-    // ---------- Partida (D-014, D-020) ----------
+    // ---------- Salas: una partida de dos jugadores por documento ----------
 
-    match /partidas/actual {
+    match /salas/{codigo} {
 
       function antes() { return resource.data; }
       function despues() { return request.resource.data; }
@@ -115,7 +115,7 @@ service cloud.firestore {
         return p.jugadores[0] == yo() ? p.jugadores[1] : p.jugadores[0];
       }
       function rondaDespues(n) {
-        return getAfter(/databases/$(database)/documents/partidas/actual/rondas/$(string(n))).data;
+        return getAfter(/databases/$(database)/documents/salas/$(codigo)/rondas/$(string(n))).data;
       }
 
       function camposPartida() {
@@ -127,12 +127,13 @@ service cloud.firestore {
       // Crear (REQ-011, REQ-012)
       function crear() {
         let d = despues();
-        return d.keys().hasOnly(camposPartida()) && d.keys().hasAll(camposPartida())
+        return codigo.matches('^[BCDFGHJKLMNPQRSTVWXZ]{4}$')
+          && d.keys().hasOnly(camposPartida()) && d.keys().hasAll(camposPartida())
           && d.estado == 'creada'
           && d.creador == yo()
           && d.jugadores == [yo()]
           && d.numRondas is int && d.numRondas >= 1 && d.numRondas <= 22
-          && categoriasValidas(d.categorias)
+          && d.categorias == []
           && d.listos == {}
           && d.rondaActual == 0
           && d.estadoRonda == null
@@ -147,7 +148,8 @@ service cloud.firestore {
       function unirse() {
         return antes().estado == 'creada'
           && antes().creador != yo()
-          && cambios().hasOnly(['jugadores', 'estado'])
+          && cambios().hasOnly(['jugadores', 'estado', 'categorias'])
+          && categoriasValidas(despues().categorias)
           && despues().jugadores == [antes().creador, yo()]
           && despues().estado == 'categorias';
       }
@@ -235,7 +237,11 @@ service cloud.firestore {
           && despues().salidos[yo()] == true;
       }
 
-      allow read: if autorizado();
+      // Con el código se puede consultar una sala que espera rival; una vez
+      // completa solo la ven sus dos jugadores. Nadie lista las ajenas.
+      allow get: if autorizado()
+        && (resource == null || esJugador() || resource.data.estado == 'creada');
+      allow list: if autorizado() && esJugador();
       allow create: if autorizado() && crear();
       allow update: if autorizado() && (
         unirse() || editarCategorias() || marcarListo() || empezarRonda()
@@ -249,8 +255,8 @@ service cloud.firestore {
 
       match /rondas/{n} {
 
-        function partidaAntes() { return get(/databases/$(database)/documents/partidas/actual).data; }
-        function partidaDespues() { return getAfter(/databases/$(database)/documents/partidas/actual).data; }
+        function partidaAntes() { return get(/databases/$(database)/documents/salas/$(codigo)).data; }
+        function partidaDespues() { return getAfter(/databases/$(database)/documents/salas/$(codigo)).data; }
         function esJugadorP(p) { return yo() in p.jugadores; }
         function numCats(p) { return p.categorias.size(); }
         function rival(p) {
@@ -296,7 +302,7 @@ service cloud.firestore {
         function parar() {
           let p = partidaAntes();
           let d = rDespues();
-          let mias = get(/databases/$(database)/documents/partidas/actual/rondas/$(n)/respuestas/$(yo())).data.valores;
+          let mias = get(/databases/$(database)/documents/salas/$(codigo)/rondas/$(n)/respuestas/$(yo())).data.valores;
           return esJugadorP(p) && esRondaActual(p)
             && rAntes().estado == 'jugando'
             && cambios().hasOnly(['estado', 'paradaPor', 'paradaEn', 'igual'])
@@ -363,7 +369,7 @@ service cloud.firestore {
           return p.estado in ['terminada', 'cancelada'] && esJugadorP(p);
         }
 
-        allow read: if autorizado();
+        allow read: if autorizado() && esJugadorP(partidaAntes());
         allow create: if autorizado() && crearRonda();
         allow update: if autorizado() && (parar() || marcar() || confirmar() || cerrar());
         allow delete: if autorizado() && partidaAcabada();
@@ -372,7 +378,7 @@ service cloud.firestore {
 
         match /respuestas/{uid} {
           function rondaActualDoc() {
-            return get(/databases/$(database)/documents/partidas/actual/rondas/$(n)).data;
+            return get(/databases/$(database)/documents/salas/$(codigo)/rondas/$(n)).data;
           }
 
           function escribir() {
@@ -385,7 +391,7 @@ service cloud.firestore {
               && d.valores.size() == numCats(p);
           }
 
-          allow read: if autorizado();
+          allow read: if autorizado() && esJugadorP(partidaAntes());
           allow create, update: if autorizado() && escribir();
           allow delete: if autorizado() && partidaAcabada();
         }

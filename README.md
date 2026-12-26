@@ -1,6 +1,7 @@
 # Stop!
 
-Juego "Stop" (Basta, Tutti Frutti) privado para dos jugadores en tiempo real.
+Juego "Stop" (Basta, Tutti Frutti) en tiempo real y por parejas: cada una juega
+en su sala privada, a la que se entra con un código.
 Android + Flutter + Firebase (plan Spark, sin Cloud Functions).
 
 > **Proyecto privado.** El código se publica solo como muestra. No se distribuyen

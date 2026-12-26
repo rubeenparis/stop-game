@@ -1,4 +1,4 @@
-/// T-031: apodos (REQ-008, REQ-009) y últimas categorías (REQ-025).
+/// T-031: apodos (REQ-008, REQ-009).
 library;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -32,15 +32,5 @@ class RepositorioJugadores {
     final doc = await _jugadores.doc(uid).get();
     if (doc.exists) return;
     await _jugadores.doc(uid).set({'apodo': apodoInicial(nombreGoogle)});
-  }
-
-  Future<List<String>> ultimasCategorias() async {
-    try {
-      final doc = await _db.doc('compartido/ultimasCategorias').get();
-      final lista = doc.data()?['categorias'];
-      return lista is List ? lista.cast<String>() : const [];
-    } on FirebaseException {
-      return const [];
-    }
   }
 }

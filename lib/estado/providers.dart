@@ -13,6 +13,8 @@ import '../datos/repositorio_auth.dart';
 import '../datos/repositorio_jugadores.dart';
 import '../datos/repositorio_partida.dart';
 import '../datos/repositorio_ronda.dart';
+import '../datos/repositorio_salas.dart';
+import '../dominio/enrutado.dart';
 import '../dominio/modelos.dart';
 import 'conexion.dart';
 
@@ -28,10 +30,19 @@ final repoAuthProvider = Provider<RepositorioAuth>((ref) => RepositorioAuth(
     ));
 final repoJugadoresProvider = Provider<RepositorioJugadores>(
     (ref) => RepositorioJugadores(ref.watch(firestoreProvider)));
-final repoPartidaProvider = Provider<RepositorioPartida>(
-    (ref) => RepositorioPartida(ref.watch(firestoreProvider)));
-final repoRondaProvider = Provider<RepositorioRonda>(
-    (ref) => RepositorioRonda(ref.watch(firestoreProvider)));
+final repoSalasProvider = Provider<RepositorioSalas>(
+    (ref) => RepositorioSalas(ref.watch(firestoreProvider)));
+
+/// Código de mi sala ('' si no estoy en ninguna).
+final codigoSalaProvider = Provider<String>((ref) =>
+    ref.watch(partidaProvider.select((p) => p.value?.codigo ?? '')));
+
+/// Repositorios de mi sala: solo se usan estando en una.
+final repoPartidaProvider = Provider<RepositorioPartida>((ref) =>
+    RepositorioPartida(
+        ref.watch(firestoreProvider), ref.watch(codigoSalaProvider)));
+final repoRondaProvider = Provider<RepositorioRonda>((ref) => RepositorioRonda(
+    ref.watch(firestoreProvider), ref.watch(codigoSalaProvider)));
 
 /// Usuario autorizado con sesión, o null (REQ-002 … REQ-004).
 final usuarioProvider = StreamProvider<User?>((ref) {
@@ -54,17 +65,21 @@ final usuarioProvider = StreamProvider<User?>((ref) {
 final uidProvider = Provider<String>(
     (ref) => ref.watch(usuarioProvider).value?.uid ?? '');
 
-final partidaSnapProvider =
-    StreamProvider<DocumentSnapshot<Map<String, dynamic>>>(
-        (ref) {
+final salasSnapProvider =
+    StreamProvider<QuerySnapshot<Map<String, dynamic>>>((ref) {
   // Sin sesión las reglas deniegan la lectura: el listener se rehace al entrar.
-  if (ref.watch(uidProvider).isEmpty) return const Stream.empty();
-  return ref.watch(repoPartidaProvider).instantaneas();
+  final uid = ref.watch(uidProvider);
+  if (uid.isEmpty) return const Stream.empty();
+  return ref.watch(repoSalasProvider).mias(uid);
 });
 
-final partidaProvider = Provider<AsyncValue<Partida?>>((ref) => ref
-    .watch(partidaSnapProvider)
-    .whenData(RepositorioPartida.desdeInstantanea));
+/// La partida de mi sala, o null si no estoy en ninguna.
+final partidaProvider = Provider<AsyncValue<Partida?>>((ref) {
+  final yo = ref.watch(uidProvider);
+  return ref
+      .watch(salasSnapProvider)
+      .whenData((s) => miSala(RepositorioSalas.desdeConsulta(s), yo));
+});
 
 final apodosProvider = StreamProvider<Map<String, String>>((ref) {
   if (ref.watch(uidProvider).isEmpty) return const Stream.empty();
@@ -78,8 +93,8 @@ final apodoProvider = Provider.family<String, String?>((ref, uid) {
   return (apodo == null || apodo.isEmpty) ? 'Jugador' : apodo;
 });
 
-/// Las rondas se llaman igual en todas las partidas (`rondas/1`…), así que la
-/// caché puede devolver primero la de la partida anterior: se descarta si su
+/// La caché puede devolver primero una ronda antigua si se repite el código de
+/// una sala: se descarta si su
 /// letra no es la que dice la partida actual.
 final rondaProvider =
     StreamProvider.autoDispose.family<Ronda?, int>((ref, n) {
@@ -107,7 +122,7 @@ class ConexionNotifier extends Notifier<bool> {
     final evaluador = EvaluadorConexion(alCambiar: (v) => state = v);
     final sub = Connectivity().onConnectivityChanged.listen((r) =>
         evaluador.red(r.any((c) => c != ConnectivityResult.none)));
-    ref.listen(partidaSnapProvider, (_, siguiente) {
+    ref.listen(salasSnapProvider, (_, siguiente) {
       final snap = siguiente.value;
       if (snap != null) evaluador.desdeCache(snap.metadata.isFromCache);
     });

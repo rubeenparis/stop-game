@@ -10,7 +10,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 
 const raiz = resolve('..');
 const copia = join(raiz, 'build', 'prueba_web');
-const LIMITE_MS = 90_000;
+const LIMITE_MS = 120_000;
 
 function flutter(orden) {
   const r = spawnSync(`flutter ${orden}`, { cwd: copia, shell: true, encoding: 'utf8' });
@@ -26,8 +26,8 @@ async function sembrar() {
     {
       method: 'PATCH',
       headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fields: { emails: { arrayValue: { values: [
-        { stringValue: 'a@test.invalid' }, { stringValue: 'b@test.invalid' }] } } } }),
+      body: JSON.stringify({ fields: { emails: { arrayValue: { values:
+        [...'abcdef'].map((l) => ({ stringValue: `${l}@test.invalid` })) } } } }),
     });
   if (!r.ok) throw new Error(`No se pudo sembrar: ${r.status}`);
 }

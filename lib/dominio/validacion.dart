@@ -1,7 +1,22 @@
 /// Validaciones de texto (REQ-009, REQ-022, REQ-023, REQ-044).
 library;
 
+import 'dart:math';
+
 import 'constantes.dart';
+
+String generarCodigo(Random random) => [
+      for (var i = 0; i < longCodigo; i++)
+        letrasCodigo[random.nextInt(letrasCodigo.length)],
+    ].join();
+
+/// Código en mayúsculas y sin espacios, o null si no puede ser un código.
+String? normalizarCodigo(String texto) {
+  final t = texto.replaceAll(RegExp(r'\s'), '').toUpperCase();
+  final valido =
+      t.length == longCodigo && t.split('').every(letrasCodigo.contains);
+  return valido ? t : null;
+}
 
 String? validarCategoria(String texto) {
   final t = texto.trim();

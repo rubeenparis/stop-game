@@ -146,6 +146,43 @@ void main() {
     });
   });
 
+  group('salas', () {
+    test('código: 4 letras válidas; se normaliza al escribirlo', () {
+      final r = Random(1);
+      for (var i = 0; i < 200; i++) {
+        final c = generarCodigo(r);
+        expect(normalizarCodigo(c), c);
+      }
+      expect(normalizarCodigo(' bc df '), 'BCDF');
+      for (final malo in ['', 'BCD', 'BCDFG', 'ABCD', 'BC1F', 'ÑCDF']) {
+        expect(normalizarCodigo(malo), isNull, reason: malo);
+      }
+    });
+    test('miSala: la activa, o la acabada de la que no he salido', () {
+      Partida s(String c, EstadoPartida e,
+              {List<String> j = const ['yo', 'otro'],
+              Map<String, bool> salidos = const {},
+              int dia = 1}) =>
+          Partida(
+              codigo: c,
+              estado: e,
+              creador: j.first,
+              jugadores: j,
+              numRondas: 3,
+              salidos: salidos,
+              creadaEn: DateTime(2027, 1, dia));
+      final vieja = s('A', EstadoPartida.terminada, dia: 5);
+      final activa = s('B', EstadoPartida.enCurso);
+      expect(miSala([vieja, activa], 'yo')?.codigo, 'B');
+      expect(miSala([activa, vieja], 'yo')?.codigo, 'B');
+      expect(miSala([s('D', EstadoPartida.cancelada), vieja], 'yo')?.codigo, 'A');
+      expect(
+          miSala([s('C', EstadoPartida.terminada, salidos: {'yo': true})], 'yo'),
+          isNull);
+      expect(miSala([s('E', EstadoPartida.enCurso, j: ['p', 'q'])], 'yo'), isNull);
+    });
+  });
+
   group('T-015 pantallaPara', () {
     Partida partida(
       EstadoPartida estado, {
@@ -171,7 +208,7 @@ void main() {
     test('creada', () {
       final p = partida(EstadoPartida.creada, jugadores: ['yo']);
       expect(pantallaPara(p, 'yo'), Pantalla.inicioEsperando);
-      expect(pantallaPara(p, 'otro'), Pantalla.inicioUnirse);
+      expect(pantallaPara(p, 'otro'), Pantalla.inicioSinPartida);
     });
     test('categorias', () {
       expect(pantallaPara(partida(EstadoPartida.categorias), 'yo'),
