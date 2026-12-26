@@ -5,6 +5,7 @@ import '../../dominio/marcas.dart';
 import '../../dominio/modelos.dart';
 import '../../dominio/puntuacion.dart';
 import '../../estado/providers.dart';
+import '../chat_revision.dart';
 import '../comun.dart';
 
 /// T-045: revisión (REQ-070 … REQ-077, REQ-085).
@@ -19,6 +20,7 @@ class PantallaRevision extends ConsumerStatefulWidget {
 class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
   /// Mi confirmación se anuló porque cambiaron las marcas (REQ-077).
   bool _anulada = false;
+  bool _chatAbierto = false;
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +34,8 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
     final suyas = ref.watch(respuestasProvider((n, rival, c))).value;
     final conexion = ref.watch(conexionProvider);
     final tema = Theme.of(context);
+    // Con el teclado abierto solo caben las palabras y el chat.
+    final escribiendo = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     ref.listen(rondaProvider(n), (antes, ahora) {
       final a = antes?.value;
@@ -97,8 +101,8 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
       ),
       body: Column(
         children: [
-          CabeceraMarcador(partida: p),
-          Padding(
+          if (!escribiendo) CabeceraMarcador(partida: p),
+          if (!escribiendo) Padding(
             padding: const EdgeInsets.all(8),
             child: Text(
               'STOP de ${ref.watch(apodoProvider(ronda.paradaPor))}',
@@ -119,6 +123,7 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
           ),
           const Divider(),
           Expanded(
+            key: const Key('palabras'),
             child: ListView.separated(
               itemCount: c,
               separatorBuilder: (_, __) => const Divider(height: 1),
@@ -159,7 +164,21 @@ class _PantallaRevisionState extends ConsumerState<PantallaRevision> {
               },
             ),
           ),
-          SafeArea(
+          Flexible(
+            key: const Key('chat'),
+            flex: _chatAbierto ? 1 : 0,
+            fit: _chatAbierto ? FlexFit.tight : FlexFit.loose,
+            child: ChatRevision(
+              ronda: ronda,
+              abierto: _chatAbierto,
+              escribiendo: escribiendo,
+              alAlternar: () {
+                FocusScope.of(context).unfocus();
+                setState(() => _chatAbierto = !_chatAbierto);
+              },
+            ),
+          ),
+          if (!escribiendo) SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.all(16),

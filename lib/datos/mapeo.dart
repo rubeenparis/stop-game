@@ -79,6 +79,11 @@ Ronda rondaDesdeMapa(Map<String, dynamic> m) => Ronda(
                 (v as List).map((e) => (e as num).toInt()).toList(),
               ),
             ),
+      chat: [
+        for (final e in m['chat'] as List? ?? const [])
+          MensajeChat(
+              de: (e as Map)['de'] as String, texto: e['texto'] as String),
+      ],
     );
 
 /// Mapa completo (sin `inicio` ni `paradaEn`, que usan serverTimestamp).

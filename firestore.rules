@@ -354,7 +354,8 @@ service cloud.firestore {
           return esJugadorP(p) && esRondaActual(p)
             && a.estado == 'revision'
             && a.confirmados.get(rival(p), false) == true
-            && cambios().hasOnly(['estado', 'confirmados', 'puntos'])
+            && cambios().hasOnly(['estado', 'confirmados', 'puntos', 'chat'])
+            && !('chat' in d) // el chat no sobrevive a la revisión
             && d.estado == 'cerrada'
             && d.confirmados[yo()] == true
             && d.puntos.keys().hasOnly(p.jugadores)
@@ -364,6 +365,27 @@ service cloud.firestore {
             && partidaDespues().estadoRonda == 'cerrada';
         }
 
+        // Chat de la revisión: solo añadir un mensaje propio al final. La app
+        // limita a 200 caracteres; aquí hay margen para emojis compuestos.
+        function escribirChat() {
+          let p = partidaAntes();
+          let a = rAntes().get('chat', []);
+          let d = rDespues().chat;
+          let m = d[a.size()];
+          return esJugadorP(p) && esRondaActual(p)
+            && p.estado == 'en_curso'
+            && rAntes().estado == 'revision'
+            && cambios().hasOnly(['chat'])
+            && a.size() < 200
+            && d == a.concat([m])
+            && m.keys().hasOnly(['de', 'texto', 'en'])
+            && m.de == yo()
+            && m.en is int
+            && m.texto is string
+            && m.texto.trim().size() > 0
+            && m.texto.size() <= 500;
+        }
+
         function partidaAcabada() {
           let p = partidaAntes();
           return p.estado in ['terminada', 'cancelada'] && esJugadorP(p);
@@ -371,7 +393,8 @@ service cloud.firestore {
 
         allow read: if autorizado() && esJugadorP(partidaAntes());
         allow create: if autorizado() && crearRonda();
-        allow update: if autorizado() && (parar() || marcar() || confirmar() || cerrar());
+        allow update: if autorizado() && (
+          parar() || marcar() || confirmar() || cerrar() || escribirChat());
         allow delete: if autorizado() && partidaAcabada();
 
         // ---------- Respuestas (D-016, REQ-057, REQ-103, REQ-104) ----------

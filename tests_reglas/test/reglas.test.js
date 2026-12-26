@@ -5,7 +5,7 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  collection, query, where, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp,
+  collection, query, where, getDocs, doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp, arrayUnion, deleteField,
 } from 'firebase/firestore';
 import { beforeAll, afterAll, beforeEach, describe, it } from 'vitest';
 
@@ -289,6 +289,57 @@ describe('T-022 rondas y respuestas', () => {
     await assertFails(updateDoc(rondaRef(db(A), 1), { confirmados: { [B]: true } }));
     await assertSucceeds(updateDoc(rondaRef(db(A), 1), { confirmados: { [A]: true } }));
     await assertSucceeds(cierre(db(B)).commit());
+  });
+  describe('chat de la revisión', () => {
+    const msg = (de, texto = 'No vale', en = 1) => ({ de, texto, en });
+    const revision = { ...rondaJugando, estado: 'revision', paradaPor: A, confirmados: { [A]: true } };
+    const preparar = (ronda = revision, partida = {}) => sembrar({
+      'salas/BCDF': { ...enJuego, estadoRonda: 'revision', ...partida }, 'salas/BCDF/rondas/1': ronda,
+    });
+    const poner = (uid, chat, extra = {}) => updateDoc(rondaRef(db(uid), 1), { chat, ...extra });
+
+    it('cada jugador añade mensajes propios al final', async () => {
+      await preparar();
+      await assertSucceeds(updateDoc(rondaRef(db(A), 1), { chat: arrayUnion(msg(A)) }));
+      await assertSucceeds(updateDoc(rondaRef(db(B), 1), { chat: arrayUnion(msg(B, 'Sí vale')) }));
+      await assertFails(poner(A, [msg(A), msg(B, 'Sí vale'), msg(B, 'suplantado')]));
+      await assertFails(poner(A, [msg(A), msg(B, 'editado'), msg(A, 'x')]));
+      await assertFails(poner(A, [msg(A)]));
+      await assertFails(poner(A, [msg(A), msg(B, 'Sí vale'), msg(A, 'x', 2), msg(A, 'y', 3)]));
+      await assertFails(updateDoc(rondaRef(db(C), 1), { chat: arrayUnion(msg(C)) }));
+    });
+    it('formato, longitud y número máximo', async () => {
+      await preparar();
+      for (const malo of ['x', { de: A }, { ...msg(A), otro: 1 }, msg(A, '  '), msg(A, 5), msg(A, 'x'.repeat(501)), msg(A, 'x', 'ayer')]) {
+        await assertFails(poner(A, [malo]));
+      }
+      await assertFails(poner(A, [msg(A)], { confirmados: {} }));
+      const lleno = (n) => Array.from({ length: n }, (_, i) => msg(A, 'x'.repeat(500), i));
+      await preparar({ ...revision, chat: lleno(199) });
+      await assertSucceeds(updateDoc(rondaRef(db(B), 1), { chat: arrayUnion(msg(B)) }));
+      await assertFails(updateDoc(rondaRef(db(B), 1), { chat: arrayUnion(msg(B, 'otro')) }));
+    });
+    it('solo durante la revisión de una partida en curso', async () => {
+      for (const [ronda, partida] of [
+        [rondaJugando, { estadoRonda: 'jugando' }],
+        [{ ...revision, estado: 'cerrada' }, { estadoRonda: 'cerrada' }],
+        [revision, { estado: 'cancelada' }],
+      ]) {
+        await preparar(ronda, partida);
+        await assertFails(updateDoc(rondaRef(db(A), 1), { chat: arrayUnion(msg(A)) }));
+      }
+    });
+    it('no se puede cerrar la ronda sin borrar el chat', async () => {
+      await preparar({ ...revision, chat: [msg(A)] });
+      const cierre = (extra) => {
+        const f = db(B), b = writeBatch(f);
+        b.update(rondaRef(f, 1), { estado: 'cerrada', confirmados: { [A]: true, [B]: true }, puntos: { [A]: [10, 5], [B]: [0, 5] }, ...extra });
+        b.update(partidaRef(f), { estadoRonda: 'cerrada', marcador: { [A]: 15, [B]: 5 } });
+        return b.commit();
+      };
+      await assertFails(cierre({}));
+      await assertSucceeds(cierre({ chat: deleteField() }));
+    });
   });
   it('cerrar la última ronda obliga a terminar la partida', async () => {
     const p = { ...enJuego, rondaActual: 2, numRondas: 2, letrasUsadas: ['M', 'P'], estadoRonda: 'revision' };

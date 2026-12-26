@@ -152,6 +152,20 @@ class RepositorioRonda {
         if (lista != null) lista[i] = !lista[i];
       });
 
+  /// Añade un mensaje al chat de la revisión. Sin transacción: `arrayUnion`
+  /// conserva los dos si se escriben a la vez.
+  Future<void> enviarMensaje(int n, String uid, String texto) =>
+      protegerFirestore(() => _r.ronda(n).update({
+            'chat': FieldValue.arrayUnion([
+              {
+                'de': uid,
+                'texto': texto.trim(),
+                // Distingue dos mensajes iguales, que arrayUnion descartaría.
+                'en': DateTime.now().millisecondsSinceEpoch,
+              }
+            ]),
+          }));
+
   /// REQ-077, REQ-079, REQ-083, REQ-090.
   Future<void> confirmar(int n, String uid) async {
     try {
@@ -183,6 +197,7 @@ class RepositorioRonda {
           'estado': EstadoRonda.cerrada.codigo,
           'confirmados': {uid: true, rival: true},
           'puntos': puntos,
+          'chat': FieldValue.delete(),
         });
         tx.update(_r.partida, {
           'estadoRonda': EstadoRonda.cerrada.codigo,

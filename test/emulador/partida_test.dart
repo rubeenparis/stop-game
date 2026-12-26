@@ -190,6 +190,37 @@ void main() {
     expect((await a.leerPartida())!.categorias, ['País', 'Fruta']);
   });
 
+  test('chat: llega en vivo, no se pierde nada y se borra al cerrar', () async {
+    await empezar();
+    await a.ronda.parar(1, a.uid, ['m', 'n']);
+    final enVivo = b.ronda.ronda(1).firstWhere((r) => r!.chat.length == 4);
+    // A la vez, con un texto repetido y otra pareja que no puede entrar.
+    await Future.wait([
+      a.ronda.enviarMensaje(1, a.uid, ' eso no existe '),
+      b.ronda.enviarMensaje(1, b.uid, 'sí existe'),
+    ]);
+    await a.ronda.enviarMensaje(1, a.uid, 'no');
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await a.ronda.enviarMensaje(1, a.uid, 'no');
+    final r = (await enVivo.timeout(const Duration(seconds: 10)))!;
+    expect(r.chat.map((m) => m.texto).toSet(),
+        {'eso no existe', 'sí existe', 'no'});
+    c.codigo = a.codigo;
+    await expectLater(c.ronda.enviarMensaje(1, c.uid, 'hola'),
+        throwsA(isA<ErrorJuego>()));
+
+    // Marcar y confirmar conservan el chat; cerrar la ronda lo borra.
+    await b.ronda.alternarInvalida(1, a.uid, 0);
+    await a.ronda.confirmar(1, a.uid);
+    expect((await b.leerRonda(1)).chat.length, 4);
+    await b.ronda.confirmar(1, b.uid);
+    final cruda = await a.db
+        .doc('salas/${a.codigo}/rondas/1')
+        .get(const GetOptions(source: Source.server));
+    expect(cruda.data()!['estado'], 'cerrada');
+    expect(cruda.data()!.containsKey('chat'), isFalse);
+  });
+
   test('tres parejas juegan a la vez sin mezclarse', () async {
     Future<Partida> jugar(Jugador p, Jugador q, String letra) async {
       await p.crear(2);

@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, runTransaction } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, runTransaction, arrayUnion, deleteField } from 'firebase/firestore';
 import { beforeAll, afterAll, beforeEach, describe, it } from 'vitest';
 
 const A = 'uidA', B = 'uidB';
@@ -64,10 +64,13 @@ describe.each([1, 8, 12])('flujo completo con %i categorías', (c) => {
     await assertSucceeds(updateDoc(R(b), {
       igual: rep(c, 'descartado'), invalidas: { [A]: rep(c, true), [B]: rep(c, false) }, confirmados: {},
     }));
+    for (const [f, de] of [[a, A], [b, B]]) {
+      await assertSucceeds(updateDoc(R(f), { chat: arrayUnion({ de, texto: 'x'.repeat(200), en: 1 }) }));
+    }
     await assertSucceeds(updateDoc(R(a), { [`confirmados.${A}`]: true }));
     await assertSucceeds(runTransaction(b, async (t) => {
       await t.get(R(b)); await t.get(P(b));
-      t.update(R(b), { estado: 'cerrada', confirmados: { [A]: true, [B]: true }, puntos: { [A]: rep(c, 0), [B]: rep(c, 10) } });
+      t.update(R(b), { estado: 'cerrada', confirmados: { [A]: true, [B]: true }, puntos: { [A]: rep(c, 0), [B]: rep(c, 10) }, chat: deleteField() });
       t.update(P(b), { estadoRonda: 'cerrada', marcador: { [A]: 0, [B]: 10 * c }, estado: 'terminada' });
     }));
     await assertSucceeds(updateDoc(P(a), { [`salidos.${A}`]: true }));

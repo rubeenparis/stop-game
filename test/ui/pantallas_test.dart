@@ -74,6 +74,12 @@ class _RondaRepo extends Fake implements RepositorioRonda {
       llamadas.add('invalida $uid $i');
   @override
   Future<void> confirmar(int n, String uid) async => llamadas.add('confirmar');
+  Object? errorChat;
+  @override
+  Future<void> enviarMensaje(int n, String uid, String texto) async {
+    llamadas.add('chat $texto');
+    if (errorChat != null) throw errorChat!;
+  }
 }
 
 class _Conexion extends ConexionNotifier {
@@ -129,6 +135,7 @@ Ronda _r({
   List<EstadoIgual> igual = const [EstadoIgual.sugerido, EstadoIgual.no],
   Map<String, bool> confirmados = const {},
   Map<String, List<int>>? puntos,
+  List<MensajeChat> chat = const [],
 }) =>
     Ronda(
       numero: 1,
@@ -142,6 +149,7 @@ Ronda _r({
       paradaPor: 'otro',
       confirmados: confirmados,
       puntos: puntos,
+      chat: chat,
     );
 
 Future<_Entorno> _montar(
@@ -355,6 +363,65 @@ void main() {
       await t.tap(find.text('Confirmar'));
       await t.pumpAndSettle();
       expect(e.rondas.llamadas, ['confirmar']);
+    });
+
+    const deBeto = MensajeChat(de: 'otro', texto: 'Mango no vale');
+    testWidgets('chat cerrado: avisa de lo nuevo; abierto: enviar', (t) async {
+      final e = await _montar(t, enRevision, ronda: _r());
+      expect(find.byType(TextField), findsNothing);
+      e.ronda.add(_r(chat: const [deBeto]));
+      await t.pumpAndSettle();
+      expect(find.text('Beto: Mango no vale'), findsOneWidget);
+      expect(find.widgetWithText(Badge, '1'), findsOneWidget);
+
+      await t.tap(find.text('Beto: Mango no vale'));
+      await t.pumpAndSettle();
+      expect(find.text('Mango no vale'), findsOneWidget);
+      expect(find.widgetWithText(Badge, '1'), findsNothing);
+      await t.tap(find.byTooltip('Enviar')); // vacío: no hace nada
+      await t.enterText(find.byType(TextField), ' Claro que sí ');
+      await t.tap(find.byTooltip('Enviar'));
+      await t.pumpAndSettle();
+      expect(e.rondas.llamadas, ['chat Claro que sí']);
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '');
+
+      // Al plegarlo, lo ya leído no cuenta como nuevo.
+      await t.tap(find.text('Chat'));
+      await t.pumpAndSettle();
+      expect(find.widgetWithText(Badge, '1'), findsNothing);
+    });
+    testWidgets('chat: si falla el envío se recupera el texto', (t) async {
+      final e = await _montar(t, enRevision, ronda: _r());
+      e.rondas.errorChat = const ErrorJuego(mensajeGenerico);
+      await t.tap(find.text('Chat'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'hola');
+      await t.testTextInput.receiveAction(TextInputAction.send);
+      await t.pumpAndSettle();
+      expect(e.rondas.llamadas, ['chat hola']);
+      expect(find.text(mensajeGenerico), findsOneWidget);
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text,
+          'hola');
+    });
+    testWidgets('chat con teclado en un móvil pequeño: cabe y no se pierde',
+        (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(360, 640);
+      addTearDown(t.view.reset);
+      await _montar(t, enRevision, ronda: _r(chat: const [deBeto]));
+      await t.tap(find.text('Beto: Mango no vale'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextField), 'a medias');
+      t.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await t.pumpAndSettle();
+      expect(find.text('Confirmar'), findsNothing);
+      expect(find.text('Mango no vale'), findsOneWidget);
+      expect(find.text('Málaga'), findsOneWidget);
+      expect(find.text('a medias'), findsOneWidget);
+      t.view.viewInsets = FakeViewPadding.zero;
+      await t.pumpAndSettle();
+      expect(find.text('Confirmar'), findsOneWidget);
+      expect(find.text('a medias'), findsOneWidget);
     });
   });
 

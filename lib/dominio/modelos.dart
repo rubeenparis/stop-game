@@ -116,6 +116,7 @@ class Ronda {
     this.paradaEn,
     this.confirmados = const {},
     this.puntos,
+    this.chat = const [],
   });
 
   final int numero;
@@ -129,7 +130,16 @@ class Ronda {
   final Map<String, bool> confirmados;
   final Map<String, List<int>>? puntos;
 
+  /// Mensajes de la revisión; desaparecen al cerrar la ronda.
+  final List<MensajeChat> chat;
+
   bool haConfirmado(String uid) => confirmados[uid] ?? false;
   bool esInvalida(String uid, int categoria) =>
       invalidas[uid]?[categoria] ?? false;
+}
+
+class MensajeChat {
+  const MensajeChat({required this.de, required this.texto});
+  final String de;
+  final String texto;
 }

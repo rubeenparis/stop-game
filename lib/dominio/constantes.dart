@@ -17,6 +17,10 @@ const int maxLongCategoria = 24; // REQ-022
 const int maxLongRespuesta = 40; // REQ-044
 const int maxLongApodo = 20; // REQ-009
 
+/// Chat de la revisión. El máximo de mensajes está también en `firestore.rules`.
+const int maxLongMensaje = 200;
+const int maxMensajesChat = 200;
+
 const int minRondas = 1; // REQ-012
 const int maxRondas = 22; // REQ-012
 const int rondasPorDefecto = 10; // REQ-012
