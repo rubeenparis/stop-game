@@ -1,0 +1,393 @@
+rules_version = '2';
+
+// Reglas de seguridad.
+// Denegación por defecto: todo lo que no se permite explícitamente se rechaza.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Utilidades ----------
+
+
+    // D-030 / REQ-101: solo cuentas de Google verificadas de la lista blanca.
+    function autorizado() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in get(/databases/$(database)/documents/config/acceso).data.emails;
+    }
+
+    function yo() { return request.auth.uid; }
+
+    function cambios() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // Listas de hasta 12 textos. No hay bucles en las reglas y hay un límite de
+    // 1000 expresiones por petición: se expande a mano con la forma más barata.
+    // Un elemento que no sea texto hace fallar .size()/.trim() y deniega.
+    function textosMax(l, max) {
+      return l is list && l.size() <= 12
+        && (l.size() <= 0 || l[0].size() <= max)
+        && (l.size() <= 1 || l[1].size() <= max)
+        && (l.size() <= 2 || l[2].size() <= max)
+        && (l.size() <= 3 || l[3].size() <= max)
+        && (l.size() <= 4 || l[4].size() <= max)
+        && (l.size() <= 5 || l[5].size() <= max)
+        && (l.size() <= 6 || l[6].size() <= max)
+        && (l.size() <= 7 || l[7].size() <= max)
+        && (l.size() <= 8 || l[8].size() <= max)
+        && (l.size() <= 9 || l[9].size() <= max)
+        && (l.size() <= 10 || l[10].size() <= max)
+        && (l.size() <= 11 || l[11].size() <= max);
+    }
+    function todosNoVacios(l) {
+      return (l.size() <= 0 || l[0].trim().size() > 0)
+        && (l.size() <= 1 || l[1].trim().size() > 0)
+        && (l.size() <= 2 || l[2].trim().size() > 0)
+        && (l.size() <= 3 || l[3].trim().size() > 0)
+        && (l.size() <= 4 || l[4].trim().size() > 0)
+        && (l.size() <= 5 || l[5].trim().size() > 0)
+        && (l.size() <= 6 || l[6].trim().size() > 0)
+        && (l.size() <= 7 || l[7].trim().size() > 0)
+        && (l.size() <= 8 || l[8].trim().size() > 0)
+        && (l.size() <= 9 || l[9].trim().size() > 0)
+        && (l.size() <= 10 || l[10].trim().size() > 0)
+        && (l.size() <= 11 || l[11].trim().size() > 0);
+    }
+    function categoriasValidas(l) {
+      return l is list && l.size() <= 12
+        && (l.size() <= 0 || (l[0].size() <= 24 && l[0].trim().size() > 0))
+        && (l.size() <= 1 || (l[1].size() <= 24 && l[1].trim().size() > 0))
+        && (l.size() <= 2 || (l[2].size() <= 24 && l[2].trim().size() > 0))
+        && (l.size() <= 3 || (l[3].size() <= 24 && l[3].trim().size() > 0))
+        && (l.size() <= 4 || (l[4].size() <= 24 && l[4].trim().size() > 0))
+        && (l.size() <= 5 || (l[5].size() <= 24 && l[5].trim().size() > 0))
+        && (l.size() <= 6 || (l[6].size() <= 24 && l[6].trim().size() > 0))
+        && (l.size() <= 7 || (l[7].size() <= 24 && l[7].trim().size() > 0))
+        && (l.size() <= 8 || (l[8].size() <= 24 && l[8].trim().size() > 0))
+        && (l.size() <= 9 || (l[9].size() <= 24 && l[9].trim().size() > 0))
+        && (l.size() <= 10 || (l[10].size() <= 24 && l[10].trim().size() > 0))
+        && (l.size() <= 11 || (l[11].size() <= 24 && l[11].trim().size() > 0));
+    }
+
+    // REQ-031
+    function letrasPermitidas() {
+      return ['A','B','C','D','E','F','G','H','I','J','L',
+              'M','N','O','P','Q','R','S','T','U','V','Z'];
+    }
+
+    // ---------- Configuración (solo consola) ----------
+
+    match /config/acceso {
+      allow read: if autorizado();
+      allow write: if false; // REQ-102
+    }
+
+    // ---------- Últimas categorías (REQ-025) ----------
+
+    match /compartido/ultimasCategorias {
+      allow read: if autorizado();
+      allow write: if autorizado()
+        && request.resource.data.keys().hasOnly(['categorias'])
+        && categoriasValidas(request.resource.data.categorias)
+        && request.resource.data.categorias.size() >= 1;
+    }
+
+    // ---------- Jugadores (REQ-008, REQ-009, REQ-103) ----------
+
+    match /jugadores/{uid} {
+      allow read: if autorizado();
+      allow create, update: if autorizado() && uid == yo()
+        && request.resource.data.keys().hasOnly(['apodo'])
+        && request.resource.data.apodo is string
+        && request.resource.data.apodo.trim().size() >= 1
+        && request.resource.data.apodo.size() <= 20;
+    }
+
+    // ---------- Partida (D-014, D-020) ----------
+
+    match /partidas/actual {
+
+      function antes() { return resource.data; }
+      function despues() { return request.resource.data; }
+      function esJugador() { return yo() in resource.data.jugadores; }
+      function rivalDe(p) {
+        return p.jugadores[0] == yo() ? p.jugadores[1] : p.jugadores[0];
+      }
+      function rondaDespues(n) {
+        return getAfter(/databases/$(database)/documents/partidas/actual/rondas/$(string(n))).data;
+      }
+
+      function camposPartida() {
+        return ['estado', 'creador', 'jugadores', 'numRondas', 'categorias',
+                'listos', 'rondaActual', 'estadoRonda', 'letrasUsadas',
+                'marcador', 'salidos', 'canceladaPor', 'creadaEn'];
+      }
+
+      // Crear (REQ-011, REQ-012)
+      function crear() {
+        let d = despues();
+        return d.keys().hasOnly(camposPartida()) && d.keys().hasAll(camposPartida())
+          && d.estado == 'creada'
+          && d.creador == yo()
+          && d.jugadores == [yo()]
+          && d.numRondas is int && d.numRondas >= 1 && d.numRondas <= 22
+          && categoriasValidas(d.categorias)
+          && d.listos == {}
+          && d.rondaActual == 0
+          && d.estadoRonda == null
+          && d.letrasUsadas == []
+          && d.marcador == {}
+          && d.salidos == {}
+          && d.canceladaPor == null
+          && d.creadaEn == request.time;
+      }
+
+      // Unirse (REQ-013, REQ-015)
+      function unirse() {
+        return antes().estado == 'creada'
+          && antes().creador != yo()
+          && cambios().hasOnly(['jugadores', 'estado'])
+          && despues().jugadores == [antes().creador, yo()]
+          && despues().estado == 'categorias';
+      }
+
+      // Editar categorías (REQ-020, REQ-022, REQ-026)
+      function editarCategorias() {
+        return antes().estado == 'categorias' && esJugador()
+          && cambios().hasOnly(['categorias', 'listos'])
+          && 'categorias' in cambios()
+          && categoriasValidas(despues().categorias)
+          && despues().listos == {};
+      }
+
+      function entreRondas(p) {
+        return p.estado == 'categorias'
+          || (p.estado == 'en_curso' && p.estadoRonda == 'cerrada');
+      }
+
+      // Pulsar o retirar "Listo" sin empezar ronda (REQ-035)
+      function marcarListo() {
+        let d = despues();
+        return entreRondas(antes()) && esJugador()
+          && cambios().hasOnly(['listos'])
+          && d.listos.diff(antes().listos).affectedKeys().hasOnly([yo()])
+          && d.listos[yo()] is bool
+          && (d.listos[yo()] == false
+              || (antes().categorias.size() >= 1 && antes().rondaActual < antes().numRondas));
+      }
+
+      // Empezar ronda: el segundo "Listo" (D-031, REQ-033, REQ-034)
+      function empezarRonda() {
+        let a = antes();
+        let d = despues();
+        let n = a.rondaActual + 1;
+        return entreRondas(a) && esJugador()
+          && a.jugadores.size() == 2
+          && a.listos.get(rivalDe(a), false) == true
+          && a.categorias.size() >= 1
+          && n <= a.numRondas
+          && cambios().hasOnly(['rondaActual', 'estadoRonda', 'letrasUsadas', 'listos', 'estado'])
+          && d.rondaActual == n
+          && d.estadoRonda == 'jugando'
+          && d.estado == 'en_curso'
+          && d.listos == {}
+          && d.letrasUsadas == a.letrasUsadas.concat([rondaDespues(n).letra]);
+      }
+
+      // STOP (D-033): la partida refleja el cambio de la ronda.
+      function pararRonda() {
+        return antes().estado == 'en_curso' && antes().estadoRonda == 'jugando'
+          && esJugador()
+          && cambios().hasOnly(['estadoRonda'])
+          && despues().estadoRonda == 'revision'
+          && rondaDespues(antes().rondaActual).estado == 'revision';
+      }
+
+      // Cierre de la ronda (D-034, REQ-079, REQ-083, REQ-090)
+      function cerrarRonda() {
+        let a = antes();
+        let d = despues();
+        let ultima = a.rondaActual == a.numRondas;
+        return a.estado == 'en_curso' && a.estadoRonda == 'revision' && esJugador()
+          && cambios().hasOnly(['estadoRonda', 'marcador', 'estado'])
+          && d.estadoRonda == 'cerrada'
+          && rondaDespues(a.rondaActual).estado == 'cerrada'
+          && d.marcador.keys().hasOnly(a.jugadores)
+          && ((ultima && d.estado == 'terminada') || (!ultima && d.estado == 'en_curso'));
+      }
+
+      // Cancelar (REQ-016, REQ-017)
+      function cancelar() {
+        return antes().estado in ['categorias', 'en_curso'] && esJugador()
+          && cambios().hasOnly(['estado', 'canceladaPor', 'salidos'])
+          && despues().estado == 'cancelada'
+          && despues().canceladaPor == yo()
+          && despues().salidos.keys().hasOnly([yo()])
+          && despues().salidos[yo()] == true;
+      }
+
+      // Salir de la pantalla final o del aviso (D-025)
+      function salir() {
+        return antes().estado in ['terminada', 'cancelada'] && esJugador()
+          && cambios().hasOnly(['salidos'])
+          && despues().salidos.diff(antes().salidos).affectedKeys().hasOnly([yo()])
+          && despues().salidos[yo()] == true;
+      }
+
+      allow read: if autorizado();
+      allow create: if autorizado() && crear();
+      allow update: if autorizado() && (
+        unirse() || editarCategorias() || marcarListo() || empezarRonda()
+        || pararRonda() || cerrarRonda() || cancelar() || salir());
+      // REQ-093: borrar una partida acabada; o cancelar una sin rival.
+      allow delete: if autorizado() && (
+        (resource.data.estado in ['terminada', 'cancelada'] && esJugador())
+        || (resource.data.estado == 'creada' && resource.data.creador == yo()));
+
+      // ---------- Rondas (D-015, D-021) ----------
+
+      match /rondas/{n} {
+
+        function partidaAntes() { return get(/databases/$(database)/documents/partidas/actual).data; }
+        function partidaDespues() { return getAfter(/databases/$(database)/documents/partidas/actual).data; }
+        function esJugadorP(p) { return yo() in p.jugadores; }
+        function numCats(p) { return p.categorias.size(); }
+        function rival(p) {
+          return p.jugadores[0] == yo() ? p.jugadores[1] : p.jugadores[0];
+        }
+        function rAntes() { return resource.data; }
+        function rDespues() { return request.resource.data; }
+        function esRondaActual(p) { return int(n) == p.rondaActual; }
+
+        function listaBoolC(l, c) {
+          return l is list && l.size() == c && l.hasOnly([true, false]);
+        }
+
+        // Creación al empezar la ronda (D-031, REQ-034, REQ-036)
+        function crearRonda() {
+          let p = partidaAntes();
+          let d = rDespues();
+          let c = numCats(p);
+          return esJugadorP(p)
+            && int(n) == p.rondaActual + 1
+            && partidaDespues().rondaActual == int(n)
+            && d.keys().hasOnly(['numero', 'letra', 'estado', 'inicio', 'paradaPor',
+                                 'paradaEn', 'igual', 'invalidas', 'confirmados', 'puntos'])
+            && d.numero == int(n)
+            && d.letra in letrasPermitidas()
+            && !(d.letra in p.letrasUsadas)
+            && d.estado == 'jugando'
+            && d.inicio == request.time
+            && d.paradaPor == null
+            && d.paradaEn == null
+            && d.igual is list && d.igual.size() == c && d.igual.hasOnly(['no'])
+            && d.invalidas.keys().hasOnly(p.jugadores)
+            && d.invalidas.keys().hasAll(p.jugadores)
+            && d.invalidas[p.jugadores[0]].size() == c
+            && d.invalidas[p.jugadores[0]].hasOnly([false])
+            && d.invalidas[p.jugadores[1]].size() == c
+            && d.invalidas[p.jugadores[1]].hasOnly([false])
+            && d.confirmados == {}
+            && d.puntos == null;
+        }
+
+        // STOP (D-033, REQ-053, REQ-058)
+        function parar() {
+          let p = partidaAntes();
+          let d = rDespues();
+          let mias = get(/databases/$(database)/documents/partidas/actual/rondas/$(n)/respuestas/$(yo())).data.valores;
+          return esJugadorP(p) && esRondaActual(p)
+            && rAntes().estado == 'jugando'
+            && cambios().hasOnly(['estado', 'paradaPor', 'paradaEn', 'igual'])
+            && d.estado == 'revision'
+            && d.paradaPor == yo()
+            && d.paradaEn == request.time
+            && d.igual is list && d.igual.size() == numCats(p)
+            && d.igual.hasOnly(['no', 'sugerido'])
+            && mias.size() == numCats(p)
+            && todosNoVacios(mias)
+            && partidaDespues().estadoRonda == 'revision';
+        }
+
+        // Cambiar marcas: anula las confirmaciones (D-034, REQ-077)
+        function marcar() {
+          let p = partidaAntes();
+          let d = rDespues();
+          let c = numCats(p);
+          return esJugadorP(p) && esRondaActual(p)
+            && rAntes().estado == 'revision'
+            && cambios().hasOnly(['igual', 'invalidas', 'confirmados'])
+            && (('igual' in cambios()) || ('invalidas' in cambios()))
+            && d.confirmados == {}
+            && d.igual is list && d.igual.size() == c
+            && d.igual.hasOnly(['no', 'sugerido', 'aceptado', 'descartado'])
+            && d.invalidas.keys().hasOnly(p.jugadores)
+            && listaBoolC(d.invalidas[p.jugadores[0]], c)
+            && listaBoolC(d.invalidas[p.jugadores[1]], c);
+        }
+
+        // Confirmar sin cerrar
+        function confirmar() {
+          let p = partidaAntes();
+          let d = rDespues();
+          return esJugadorP(p) && esRondaActual(p)
+            && rAntes().estado == 'revision'
+            && cambios().hasOnly(['confirmados'])
+            && d.confirmados.diff(rAntes().confirmados).affectedKeys().hasOnly([yo()])
+            && d.confirmados[yo()] is bool;
+        }
+
+        // Cerrar: el segundo en confirmar (D-034, REQ-079)
+        function cerrar() {
+          let p = partidaAntes();
+          let a = rAntes();
+          let d = rDespues();
+          return esJugadorP(p) && esRondaActual(p)
+            && a.estado == 'revision'
+            && a.confirmados.get(rival(p), false) == true
+            && cambios().hasOnly(['estado', 'confirmados', 'puntos'])
+            && d.estado == 'cerrada'
+            && d.confirmados[yo()] == true
+            && d.puntos.keys().hasOnly(p.jugadores)
+            && d.puntos.keys().hasAll(p.jugadores)
+            && d.puntos[p.jugadores[0]].size() == numCats(p)
+            && d.puntos[p.jugadores[1]].size() == numCats(p)
+            && partidaDespues().estadoRonda == 'cerrada';
+        }
+
+        function partidaAcabada() {
+          let p = partidaAntes();
+          return p.estado in ['terminada', 'cancelada'] && esJugadorP(p);
+        }
+
+        allow read: if autorizado();
+        allow create: if autorizado() && crearRonda();
+        allow update: if autorizado() && (parar() || marcar() || confirmar() || cerrar());
+        allow delete: if autorizado() && partidaAcabada();
+
+        // ---------- Respuestas (D-016, REQ-057, REQ-103, REQ-104) ----------
+
+        match /respuestas/{uid} {
+          function rondaActualDoc() {
+            return get(/databases/$(database)/documents/partidas/actual/rondas/$(n)).data;
+          }
+
+          function escribir() {
+            let p = partidaAntes();
+            let d = request.resource.data;
+            return uid == yo() && esJugadorP(p) && esRondaActual(p)
+              && rondaActualDoc().estado == 'jugando'
+              && d.keys().hasOnly(['valores'])
+              && textosMax(d.valores, 40)
+              && d.valores.size() == numCats(p);
+          }
+
+          allow read: if autorizado();
+          allow create, update: if autorizado() && escribir();
+          allow delete: if autorizado() && partidaAcabada();
+        }
+      }
+    }
+  }
+}

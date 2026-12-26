@@ -1,0 +1,15 @@
+{
+  "name": "tests-reglas-stop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore --project demo-stop \"npx vitest run\"",
+    "test:solo": "vitest run",
+    "test:app": "firebase emulators:exec --only auth,firestore --project demo-stop \"node sembrar_y_probar.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^4.0.1",
+    "firebase": "^11.10.0",
+    "vitest": "^2.1.9"
+  }
+}
