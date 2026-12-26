@@ -17,6 +17,13 @@ const int minRondas = 1; // REQ-012
 const int maxRondas = 22; // REQ-012
 const int rondasPorDefecto = 10; // REQ-012
 
+/// REQ-038: cuenta atrás antes de mostrar la letra de cada ronda.
+const int segundosCuentaAtras = 3;
+
+/// REQ-050: tras este tiempo se puede pulsar STOP con casillas vacías.
+/// El mismo valor está en `firestore.rules` (función `parar`).
+const int segundosParaStop = 10;
+
 /// D-032: espera tras la última pulsación antes de guardar respuestas.
 const Duration debounceRespuestas = Duration(milliseconds: 500);
 

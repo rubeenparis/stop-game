@@ -48,9 +48,10 @@ class RepositorioRonda {
   Future<ResultadoStop> parar(
     int n,
     String uid,
-    List<String> valores,
-  ) async {
-    if (!todasRellenas(valores)) {
+    List<String> valores, {
+    bool tiempoCumplido = false,
+  }) async {
+    if (!tiempoCumplido && !todasRellenas(valores)) {
       throw const ErrorJuego('Rellena todas las categorías antes del STOP.');
     }
     try {

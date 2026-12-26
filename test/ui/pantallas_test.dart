@@ -72,6 +72,15 @@ class _Conexion extends ConexionNotifier {
   bool build() => valor;
 }
 
+final _partidaFalsa =
+    NotifierProvider<_PartidaFalsa, Partida?>(_PartidaFalsa.new);
+
+class _PartidaFalsa extends Notifier<Partida?> {
+  @override
+  Partida? build() => null;
+  void poner(Partida p) => state = p;
+}
+
 class _Entorno {
   final partidas = _PartidaRepo();
   final rondas = _RondaRepo();
@@ -312,6 +321,48 @@ void main() {
       await t.tap(find.text('Confirmar'));
       await t.pumpAndSettle();
       expect(e.rondas.llamadas, ['confirmar']);
+    });
+  });
+
+  group('cuenta atrás al cambiar de pantalla', () {
+    Future<void> ir(WidgetTester t, List<Partida> pasos) async {
+      final e = _Entorno();
+      addTearDown(e.ronda.close);
+      final c = ProviderContainer(overrides: [
+        uidProvider.overrideWithValue('yo'),
+        _partidaFalsa.overrideWith(_PartidaFalsa.new),
+        partidaProvider
+            .overrideWith((ref) => AsyncValue.data(ref.watch(_partidaFalsa))),
+        apodosProvider.overrideWith((ref) => Stream.value({})),
+        repoRondaProvider.overrideWithValue(e.rondas),
+        conexionProvider.overrideWith(() => _Conexion(true)),
+        rondaProvider(1).overrideWith((ref) => Stream.value(null)),
+      ]);
+      addTearDown(c.dispose);
+      c.read(_partidaFalsa.notifier).poner(pasos.first);
+      await t.pumpWidget(UncontrolledProviderScope(
+          container: c, child: const MaterialApp(home: PantallaJuego())));
+      await t.pump();
+      for (final p in pasos.skip(1)) {
+        c.read(_partidaFalsa.notifier).poner(p);
+        await t.pump();
+        await t.pump();
+      }
+    }
+
+    final jugando = _p(EstadoPartida.enCurso, ronda: EstadoRonda.jugando);
+    String letra(WidgetTester t) =>
+        t.widget<Text>(find.byKey(const Key('letra'))).data!;
+
+    testWidgets('al empezar la ronda sale el 3', (t) async {
+      await ir(t, [_p(EstadoPartida.categorias), jugando]);
+      expect(letra(t), '3');
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('al reabrir la app a mitad de ronda no se repite', (t) async {
+      await ir(t, [jugando]);
+      expect(letra(t), isNot('3'));
+      await t.pumpWidget(const SizedBox());
     });
   });
 

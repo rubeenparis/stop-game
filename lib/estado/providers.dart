@@ -78,8 +78,17 @@ final apodoProvider = Provider.family<String, String?>((ref, uid) {
   return (apodo == null || apodo.isEmpty) ? 'Jugador' : apodo;
 });
 
-final rondaProvider = StreamProvider.autoDispose.family<Ronda?, int>(
-    (ref, n) => ref.watch(repoRondaProvider).ronda(n));
+/// Las rondas se llaman igual en todas las partidas (`rondas/1`…), así que la
+/// caché puede devolver primero la de la partida anterior: se descarta si su
+/// letra no es la que dice la partida actual.
+final rondaProvider =
+    StreamProvider.autoDispose.family<Ronda?, int>((ref, n) {
+  final letra = ref.watch(partidaProvider.select((p) => p.value?.letraDe(n)));
+  return ref
+      .watch(repoRondaProvider)
+      .ronda(n)
+      .where((r) => r == null || letra == null || r.letra == letra);
+});
 
 final respuestasProvider =
     StreamProvider.autoDispose.family<List<String>, (int, String, int)>(

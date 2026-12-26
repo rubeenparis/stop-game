@@ -43,11 +43,18 @@ class Raiz extends ConsumerWidget {
   }
 }
 
-class PantallaJuego extends ConsumerWidget {
+class PantallaJuego extends ConsumerStatefulWidget {
   const PantallaJuego({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PantallaJuego> createState() => _PantallaJuegoState();
+}
+
+class _PantallaJuegoState extends ConsumerState<PantallaJuego> {
+  Pantalla? _anterior;
+
+  @override
+  Widget build(BuildContext context) {
     final yo = ref.watch(uidProvider);
     final partida = ref.watch(partidaProvider);
     final Widget cuerpo = partida.when(
@@ -55,6 +62,10 @@ class PantallaJuego extends ConsumerWidget {
       error: (_, __) => const _Cargando(),
       data: (p) {
         final pantalla = pantallaPara(p, yo);
+        // Si se reabre la app a mitad de ronda no se repite la cuenta atrás.
+        final empiezaAhora = _anterior == Pantalla.categorias ||
+            _anterior == Pantalla.entreRondas;
+        _anterior = pantalla;
         return switch (pantalla) {
           Pantalla.inicioSinPartida ||
           Pantalla.inicioEsperando ||
@@ -62,8 +73,11 @@ class PantallaJuego extends ConsumerWidget {
             PantallaInicio(pantalla: pantalla, partida: p),
           Pantalla.categorias => PantallaCategorias(partida: p!),
           // La clave por ronda crea un estado nuevo en cada ronda.
-          Pantalla.ronda =>
-            PantallaRonda(key: ValueKey('ronda-${p!.rondaActual}'), partida: p),
+          Pantalla.ronda => PantallaRonda(
+              key: ValueKey('ronda-${p!.rondaActual}'),
+              partida: p,
+              conCuentaAtras: empiezaAhora,
+            ),
           Pantalla.revision => PantallaRevision(partida: p!),
           Pantalla.entreRondas => PantallaEntreRondas(partida: p!),
           Pantalla.fin => PantallaFinal(partida: p!),

@@ -202,6 +202,19 @@ void main() {
     expect(await a.ronda.leerRespuestas(1, b.uid, 2), ['antes', '']);
   });
 
+  test('STOP con vacías: rechazado antes de 10 s, aceptado después', () async {
+    await empezar();
+    await expectLater(a.ronda.parar(1, a.uid, ['m', '']),
+        throwsA(isA<ErrorJuego>()));
+    await expectLater(a.ronda.parar(1, a.uid, ['m', ''], tiempoCumplido: true),
+        throwsA(isA<ErrorJuego>()));
+    await Future<void>.delayed(const Duration(seconds: 11));
+    expect(await a.ronda.parar(1, a.uid, ['m', ''], tiempoCumplido: true),
+        ResultadoStop.ganado);
+    await cerrar(1);
+    expect((await a.leerPartida())!.marcador, {a.uid: 10, b.uid: 0});
+  });
+
   test('confirmar a la vez: la ronda se cierra y puntúa una vez', () async {
     for (var i = 0; i < 5; i++) {
       await limpiar();

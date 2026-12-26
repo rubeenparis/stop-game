@@ -5,7 +5,7 @@ import {
   initializeTestEnvironment, assertSucceeds, assertFails,
 } from '@firebase/rules-unit-testing';
 import {
-  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp,
+  doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, Timestamp,
 } from 'firebase/firestore';
 import { beforeAll, afterAll, beforeEach, describe, it } from 'vitest';
 
@@ -220,6 +220,16 @@ describe('T-022 rondas y respuestas', () => {
     await assertFails(setDoc(respRef(db(B), 1, B), { valores: ['Mali', 'Mora'] }));
     // segundo STOP no tiene efecto
     await assertFails(batchParar(db(B), B).commit());
+  });
+  it('STOP con vacías: solo pasados 10 segundos', async () => {
+    for (const [segundos, permitido] of [[5, false], [11, true]]) {
+      await sembrar({
+        'partidas/actual': enJuego,
+        'partidas/actual/rondas/1': { ...rondaJugando, inicio: Timestamp.fromMillis(Date.now() - segundos * 1000) },
+        [`partidas/actual/rondas/1/respuestas/${A}`]: { valores: ['Malta', ''] },
+      });
+      await (permitido ? assertSucceeds : assertFails)(batchParar(db(A), A).commit());
+    }
   });
   it('revisión: marcar exige vaciar confirmados; volver a jugando no', async () => {
     const revision = { ...rondaJugando, estado: 'revision', paradaPor: A, confirmados: { [A]: true } };

@@ -306,7 +306,9 @@ service cloud.firestore {
             && d.igual is list && d.igual.size() == numCats(p)
             && d.igual.hasOnly(['no', 'sugerido'])
             && mias.size() == numCats(p)
-            && todosNoVacios(mias)
+            // Con todo relleno, o con casillas vacías pasados 10 segundos.
+            && (request.time >= rAntes().inicio + duration.value(10, 's')
+                || todosNoVacios(mias))
             && partidaDespues().estadoRonda == 'revision';
         }
 

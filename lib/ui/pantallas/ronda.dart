@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,8 +14,15 @@ import '../comun.dart';
 
 /// T-044: ronda y STOP (REQ-040 … REQ-059, REQ-064, RNF-001).
 class PantallaRonda extends ConsumerStatefulWidget {
-  const PantallaRonda({super.key, required this.partida});
+  const PantallaRonda({
+    super.key,
+    required this.partida,
+    this.conCuentaAtras = false,
+  });
   final Partida partida;
+
+  /// REQ-038: solo cuando la ronda acaba de empezar.
+  final bool conCuentaAtras;
 
   @override
   ConsumerState<PantallaRonda> createState() => _PantallaRondaState();
@@ -29,9 +38,21 @@ class _PantallaRondaState extends ConsumerState<PantallaRonda> {
   bool _bloqueado = false;
   bool _cargado = false;
 
+  /// Segundos de juego; negativos durante la cuenta atrás. Se cuentan en el
+  /// móvil desde que ve la ronda, así nunca van por delante del servidor.
+  late int _segundos = widget.conCuentaAtras ? -segundosCuentaAtras : 0;
+  late final Timer _reloj;
+
+  bool get _enCuentaAtras => _segundos < 0;
+  bool get _tiempoCumplido => _segundos >= segundosParaStop;
+
   @override
   void initState() {
     super.initState();
+    _reloj = Timer.periodic(const Duration(seconds: 1), (reloj) {
+      setState(() => _segundos++);
+      if (_tiempoCumplido) reloj.cancel();
+    });
     final yo = ref.read(uidProvider);
     final repo = ref.read(repoRondaProvider);
     _guardador = _crearGuardador(List.filled(_c, ''));
@@ -56,6 +77,7 @@ class _PantallaRondaState extends ConsumerState<PantallaRonda> {
 
   @override
   void dispose() {
+    _reloj.cancel();
     // REQ-056 / REQ-057: si se sale porque la ronda terminó, lo pendiente
     // no cuenta (política estricta).
     _guardador.descartar();
@@ -75,7 +97,9 @@ class _PantallaRondaState extends ConsumerState<PantallaRonda> {
     _guardador.bloquear();
     final yo = ref.read(uidProvider);
     try {
-      final r = await ref.read(repoRondaProvider).parar(_n, yo, _valores);
+      final r = await ref.read(repoRondaProvider).parar(
+          _n, yo, _valores,
+          tiempoCumplido: _tiempoCumplido);
       if (r == ResultadoStop.perdido && mounted) {
         mostrarMensaje(context, 'El STOP lo ganó el otro jugador.');
       }
@@ -103,12 +127,16 @@ class _PantallaRondaState extends ConsumerState<PantallaRonda> {
     final ronda = ref.watch(rondaProvider(_n)).value;
     final conexion = ref.watch(conexionProvider);
     final tema = Theme.of(context);
-    final puedeStop =
-        !_bloqueado && conexion && _cargado && todasRellenas(_valores);
+    // REQ-050, REQ-051: todo relleno o 10 segundos, lo que pase primero.
+    final puedeStop = !_bloqueado &&
+        conexion &&
+        _cargado &&
+        !_enCuentaAtras &&
+        (_tiempoCumplido || todasRellenas(_valores));
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('¡A jugar!'),
+        title: Text(_enCuentaAtras ? '¡Preparados!' : '¡A jugar!'),
         actions: const [MenuPartida()],
       ),
       body: Column(
@@ -117,10 +145,15 @@ class _PantallaRondaState extends ConsumerState<PantallaRonda> {
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Text(
-              ronda?.letra ?? '…',
+              _enCuentaAtras
+                  ? '${-_segundos}'
+                  : p.letraDe(_n) ?? ronda?.letra ?? '…',
+              key: const Key('letra'),
               style: tema.textTheme.displayLarge?.copyWith(
                 fontWeight: FontWeight.bold,
-                color: tema.colorScheme.primary,
+                color: _enCuentaAtras
+                    ? tema.colorScheme.outline
+                    : tema.colorScheme.primary,
               ),
             ),
           ),
@@ -132,7 +165,7 @@ class _PantallaRondaState extends ConsumerState<PantallaRonda> {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: TextField(
                   controller: _controles[i],
-                  enabled: !_bloqueado && _cargado,
+                  enabled: !_bloqueado && _cargado && !_enCuentaAtras,
                   maxLength: maxLongRespuesta,
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction:
@@ -167,7 +200,9 @@ class _PantallaRondaState extends ConsumerState<PantallaRonda> {
                         ? 'STOP enviado'
                         : !conexion
                             ? 'STOP (sin conexión)'
-                            : 'STOP',
+                            : puedeStop || _enCuentaAtras
+                                ? 'STOP'
+                                : 'STOP en ${segundosParaStop - _segundos} s',
                     style: const TextStyle(fontSize: 20),
                   ),
                 ),

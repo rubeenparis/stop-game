@@ -91,6 +91,10 @@ class Partida {
   bool estaListo(String uid) => listos[uid] ?? false;
   bool haSalido(String uid) => salidos[uid] ?? false;
   int puntosDe(String uid) => marcador[uid] ?? 0;
+
+  /// Letra de la ronda [n] en esta partida, o null si no se ha jugado.
+  String? letraDe(int n) =>
+      n >= 1 && n <= letrasUsadas.length ? letrasUsadas[n - 1] : null;
   bool get esUltimaRonda => rondaActual >= numRondas;
   bool get activa =>
       estado != EstadoPartida.terminada && estado != EstadoPartida.cancelada;
